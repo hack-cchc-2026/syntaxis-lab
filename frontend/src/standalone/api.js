@@ -6,6 +6,7 @@ import { aplicarParche, crearCanales, desempacar, empacar, instantanea, parche, 
 import { FICHA, ORGANIGRAMA, SUPERVISORES, DISCIPLINA, warRoom, dotacion } from './obra.js'
 import { bmpEstandar, PBC, actividadesDesdePlan, stepsDesdeActividad, xerExport, xerParse, NUEVAS_REV_C, trisemanal, CONTRATO, addDays as addD } from './plan.js'
 import { REPORTES } from './reportes.js'
+import { minus } from '../lib.js'
 
 const D = SEED
 const UMBRAL_CONFIANZA = 0.8
@@ -192,7 +193,7 @@ function candidatasAlternativas(steps, crew, clima) {
     .sort((a, b) => b.valor_pendiente - a.valor_pendiente)
   // trabajo de oficina que libera cobros: tareas terminadas a las que les falta el documento exigido
   const docs = stepsDeCuadrilla(steps, crew, 60).filter((s) => s.avance >= 1 && docRequerido(s.evidencia_exigida) && !s.docs.includes(s.evidencia_exigida))
-    .map((s) => ({ step_id: s.id, nombre: `Completar ${s.evidencia_exigida.toLowerCase()}: ${s.nombre}`, bajo_techo: true, documento: true, valor_pendiente: valorStep(s), hito_cobrable: true }))
+    .map((s) => ({ step_id: s.id, nombre: `Completar ${minus(s.evidencia_exigida)}: ${s.nombre}`, bajo_techo: true, documento: true, valor_pendiente: valorStep(s), hito_cobrable: true }))
   return [...orden.slice(0, 3), ...docs.slice(0, 2), ...orden.slice(3)].slice(0, 6)
 }
 
@@ -332,7 +333,7 @@ function ejecucionSimulada(texto, nimg, ctx, turno, alts) {
     const av = pm ? +pm[1] / 100 : listo || doc ? Math.max(1, s.avance) : Math.min(s.avance + 0.25, 1)
     const inf = turno === 'N' && s.etapa.startsWith('Izaje')
     const sig = ctx.find((x) => x.iwp === s.iwp && x.id > s.id)
-    const sigue = sig ? ` Lo que sigue es **${sig.etapa.toLowerCase()}**${/Protocolo|Reporte|Acta/.test(sig.evidencia_exigida) ? `; acuérdate de que pide ${sig.evidencia_exigida.toLowerCase()}` : ''}.` : ''
+    const sigue = sig ? ` Lo que sigue es **${sig.etapa.toLowerCase()}**${/Protocolo|Reporte|Acta/.test(sig.evidencia_exigida) ? `; acuérdate de que pide ${minus(sig.evidencia_exigida)}` : ''}.` : ''
     return { ...base, resultado: 'marcada', step_id: s.id, avance_reportado: av, confianza: 0.82, es_documento_exigido: doc, infringe_restriccion_turno: inf,
       respuesta: inf ? `Recibido, pero los izajes van en turno día: queda para revisión del supervisor.`
         : nimg ? `Buena, **${s.etapa}** queda en ${Math.round(av * 100)}%.${sigue}`
@@ -352,18 +353,47 @@ let _id = 1, PREFIJO = ''
 const nid = () => (PREFIJO ? `${PREFIJO}${_id++}` : _id++)
 const mismo = (a, b) => String(a) === String(b)
 const clone = (x) => JSON.parse(JSON.stringify(x))
+// Escenarios de demo sobre la misma obra: qué le falta al EDP para poder emitirse
+const ESCENARIOS = {
+  fisico: { nombre: 'Demo 1: falta avance físico', detalle: 'Documentación completa; falta reportar las luminarias del techo' },
+  documentos: { nombre: 'Demo 2: faltan documentos', detalle: 'Avance físico completo; faltan 3 documentos de terreno' },
+}
+const SIN_DOCS = ['IWP-211-S5', 'IWP-212-S4', 'IWP-223-S3'] // en la demo 2 estos avances llegan sin su documento
+let ESCENARIO = (() => {
+  const q = new URLSearchParams(globalThis.location?.search || '').get('demo')
+  if (ESCENARIOS[q]) return q
+  try { const g = localStorage.getItem('rito-escenario'); if (ESCENARIOS[g]) return g } catch { /* sin almacenamiento */ }
+  return 'fisico'
+})()
+function stepsDelEscenario() {
+  const st = clone(D.steps)
+  if (ESCENARIO === 'documentos') for (const s of st) {
+    if (s.id === 'IWP-132-S1') { s.avance = 1; s.historial = [['2026-12-18', 1]] }
+    if (SIN_DOCS.includes(s.id)) s.docs = []
+  }
+  return st
+}
+function cambiarEscenario(id) {
+  if (!ESCENARIOS[id]) throw new Error('Escenario desconocido')
+  ESCENARIO = id
+  try { localStorage.setItem('rito-escenario', id) } catch { /* sin almacenamiento */ }
+  S = sembrar()
+  SEMILLA = instantanea(S)
+}
+
 function nuevo() {
   const chats = {}
+  const steps = stepsDelEscenario()
   for (const c of D.CUADRILLAS) for (const t of c.turnos) {
     const dia = t.id === 'D'
-    const primera = tareasHoy(D.steps, c.id)[0]
+    const primera = tareasHoy(steps, c.id)[0]
     chats[`${c.id}-${t.id}`] = [{ id: nid(), de: 'agente', fecha: D.HOY, hora: dia ? '07:30' : '19:30', resultado: 'saludo',
       texto: `${dia ? 'Buenos días' : 'Buenas noches'} ${t.capataz.split(' ')[0]}. Soy Rito, tu amigo de obra.${primera ? ` Lo más importante de tu ${D.TURNOS[t.id].nombre.toLowerCase()}: **${primera.etapa.toLowerCase()}, ${primera.iwp_nombre}**.` : ''} Cuando termines algo, cuéntamelo por escrito o con una nota de voz (con foto si puedes); yo me encargo del resto.`,
       sugerencias: ['¿Qué tareas me tocan hoy?'] }]
   }
   for (const k of Object.keys(IWP)) if (IWP[k].nuevo) delete IWP[k]
   const evidencias = reportesPrevios(chats)
-  return { steps: clone(D.steps), chats, evidencias, revision: {}, analisis_edp: null, resumen_manana: null, chat_gerencia: [], bitacora: [], entregas: {}, cnc: [],
+  return { steps, chats, evidencias, revision: {}, analisis_edp: null, resumen_manana: null, chat_gerencia: [], bitacora: [], entregas: {}, cnc: [],
     propuestas: [], importacion: null, revision_plan: null, rev_pbc: 'B', cumplimiento: clone(D.CUMPLIMIENTO), pedidos: [], documentos: [], iwp_nuevos: {} }
 }
 // Reportes de días anteriores (con foto) para que la demo parta con historia: quedan en el chat del capataz,
@@ -372,16 +402,18 @@ function reportesPrevios(chats) {
   const evs = [], pasados = {}
   for (const r of REPORTES) {
     const st = D.steps.find((x) => x.id === r.step); if (!st) continue
-    const estado = r.estado || 'validada', mas1 = r.hora.replace(/\d\d$/, (m) => String(Math.min(+m + 1, 59)).padStart(2, '0'))
+    if (r.escenario && r.escenario !== ESCENARIO) continue
+    const estado = r.sinVincular ? 'info' : r.estado || 'validada', mas1 = r.hora.replace(/\d\d$/, (m) => String(Math.min(+m + 1, 59)).padStart(2, '0'))
     const ev = { id: nid(), cuadrilla: r.chat.split('-')[0], turno: r.chat.split('-')[1], chat: r.chat, fecha: r.fecha, hora: r.hora, texto: r.texto, imagenes: [r.foto],
-      resultado: 'marcada', step_id: st.id, avance: r.a, confianza: r.confianza || 0.9, doc: false, razon: r.razon || '', estado, infringe_turno: false,
-      monto: Math.round(Math.max(r.a - r.de, 0) * valorStep(st)) }
+      resultado: r.sinVincular ? 'info' : 'marcada', step_id: r.sinVincular ? '' : st.id, avance: r.a, confianza: r.confianza || 0.9, doc: false, razon: r.razon || '', estado, infringe_turno: false,
+      monto: r.sinVincular ? 0 : Math.round(Math.max(r.a - r.de, 0) * valorStep(st)) }
     evs.push(ev)
     if (r.enChat === false || !chats[r.chat]) continue
     ;(pasados[r.chat] ||= []).push(
       { id: nid(), de: 'capataz', fecha: r.fecha, hora: r.hora, texto: r.texto, imagenes: [r.foto] },
-      { id: nid(), de: 'agente', fecha: r.fecha, hora: mas1, texto: r.respuesta, resultado: 'marcada', ev: ev.id, estado: estado === 'validada' ? 'Tarea marcada' : 'Pendiente del supervisor',
-        card: { tarea: st.nombre, de: r.de, a: r.a, estado } })
+      r.sinVincular ? { id: nid(), de: 'agente', fecha: r.fecha, hora: mas1, texto: r.respuesta, resultado: 'info', ev: ev.id }
+        : { id: nid(), de: 'agente', fecha: r.fecha, hora: mas1, texto: r.respuesta, resultado: 'marcada', ev: ev.id, estado: estado === 'validada' ? 'Tarea marcada' : 'Pendiente del supervisor',
+          card: { tarea: st.nombre, de: r.de, a: r.a, estado } })
   }
   for (const [k, ms] of Object.entries(pasados)) chats[k].unshift(...ms)
   return evs
@@ -394,7 +426,7 @@ function sembrar() {
   return s
 }
 let S = sembrar()
-const SEMILLA = instantanea(S)
+let SEMILLA = instantanea(S)
 const step = (id) => { const s = S.steps.find((x) => x.id === id); if (!s) throw new Error('Tarea no existe'); return s }
 const log = (agente, texto, meta) => { S.bitacora.unshift({ hora: now(), agente, texto, meta }); S.bitacora.length = Math.min(S.bitacora.length, 40) }
 function aplicar(st, av, doc) {
@@ -477,22 +509,78 @@ function validarEdp(edp) {
     controles, lineas, cumplimiento: S.cumplimiento, documentos: S.documentos,
   }
 }
+// Turno que está trabajando ahora (día 08 a 20, noche 20 a 08): el pedido le llega a ese capataz
+const turnoActual = () => { const h = new Date().getHours(); return h >= 8 && h < 20 ? 'D' : 'N' }
+// Rito le pide al capataz, por su propio chat, los documentos que faltan. Devuelve a quién se los pidió.
 function pedirDocumentos(faltantes) {
   const porChat = {}
   for (const f of faltantes) {
     if (S.pedidos.some((p) => p.step_id === f.step && p.estado === 'pedido')) continue
+    const crew = D.CUADRILLAS.find((c) => c.id === f.cuadrilla)
+    const tur = crew?.turnos.find((x) => x.id === turnoActual()) || crew?.turnos[0]
+    const chat = tur && `${crew.id}-${tur.id}`
+    if (!chat || !S.chats[chat]) continue
     S.pedidos = S.pedidos.filter((p) => p.step_id !== f.step)
-    S.pedidos.push({ id: nid(), step_id: f.step, documento: f.documento, cuadrilla: f.cuadrilla, estado: 'pedido', hora: now() })
-    ;(porChat[`${f.cuadrilla}-D`] ||= []).push(f)
+    S.pedidos.push({ id: nid(), step_id: f.step, documento: f.documento, cuadrilla: f.cuadrilla, chat, capataz: tur.capataz, turno: tur.id, estado: 'pedido', hora: now(), ts: Date.now(), recordatorios: 0 })
+    ;(porChat[chat] ||= []).push(f)
   }
+  const a = []
   for (const [k, fs] of Object.entries(porChat)) {
-    if (!S.chats[k]) continue
-    const lista = fs.map((f) => `- ${f.documento.toLowerCase()} de **${f.nombre}**`).join('\n')
-    S.chats[k].push({ id: nid(), de: 'agente', tipo: 'pedido', hora: now(), pose: 'foto', texto: fs.length === 1
-      ? `Hola, una ayuda: para cerrar **${fs[0].nombre}** falta el ${fs[0].documento.toLowerCase()}. ¿Me mandas una foto o el PDF del documento firmado?`
-      : `Hola, oficina técnica necesita estos documentos para cerrar tus tareas:\n${lista}\nMándame una foto o el PDF de cada uno y yo los anoto.`, sugerencias: ['Te lo mando hoy', 'No lo tengo, ¿quién lo firma?'] })
+    const capataz = capatazDe(k), nombre = capataz.split(' ')[0]
+    const lista = fs.map((f) => `- ${minus(f.documento)} de **${f.nombre}**`).join('\n')
+    S.chats[k].push({ id: nid(), de: 'agente', tipo: 'pedido', hora: now(), pose: 'foto',
+      pedidos: fs.map((f) => ({ step_id: f.step, documento: f.documento, nombre: f.nombre })),
+      texto: fs.length === 1
+        ? `Hola ${nombre}, una ayuda: para cerrar **${fs[0].nombre}** falta el ${minus(fs[0].documento)}. Toca el botón y mándame una foto o el PDF del documento firmado.`
+        : `Hola ${nombre}, oficina técnica necesita estos documentos para cerrar tus tareas:\n${lista}\nToca el botón de cada uno y mándame una foto o el PDF.`,
+      sugerencias: ['Te lo mando hoy', 'No lo tengo, ¿quién lo firma?'] })
+    a.push({ chat: k, capataz, n: fs.length })
   }
-  return Object.values(porChat).flat().length
+  return a
+}
+// ---------------------------------------------------------------- agente de documentos
+// Palabras con que la gente de terreno nombra cada documento (el capataz no siempre dice "protocolo")
+const CLAVES_DOC = [[/torque/, /torque|apriete|apern/], [/topogr/, /topogr|nivelaci|aplom/], [/\bend\b/, /\bend\b|ensayo|radiograf|ultrason/],
+  [/alineamiento/, /alinea/], [/vulcaniz/, /vulcaniz/], [/acta/, /\bacta\b/], [/entrega/, /entrega|punch/]]
+// Antes de molestar a terreno, Rito busca el documento en lo que ya llegó: fotos y adjuntos de los chats
+function candidatoCargado(f) {
+  const st = step(f.step), clave = CLAVES_DOC.find(([d]) => d.test(norm(f.documento)))?.[1]
+  if (!clave) return null
+  // solo lo que quedó sin asociar a una tarea (una foto de avance no es un documento)
+  const libres = S.evidencias.filter((e) => e.cuadrilla === st.cuadrilla && e.imagenes?.length && !e.doc_usado && !e.step_id && e.resultado !== 'sin_avance' && clave.test(norm(e.texto)))
+  const tokens = (IWP[st.iwp].nombre.match(/\d+ a \d+|eje [a-z]|[a-z]{2}-\d+/gi) || []).map(norm)
+  return libres.sort((a, b) => tokens.filter((x) => norm(b.texto).includes(x)).length - tokens.filter((x) => norm(a.texto).includes(x)).length)[0] || null
+}
+const SCHEMA_DOC = { type: 'object', properties: { corresponde: { type: 'boolean' }, firmado: { type: 'boolean' }, observacion: { type: 'string' } }, required: ['corresponde', 'firmado', 'observacion'] }
+const SYS_DOC = `Eres el asistente de oficina técnica de una obra de montaje industrial. Revisas un documento que respalda el estado de pago. Di si corresponde al documento esperado (tipo de documento, tarea o período), si se ve firmado, y en observacion explica en una o dos frases qué viste y qué falta si no sirve. Los datos son sintéticos de una demo. ${ESTILO}`
+// Revisa con Claude que la foto o el PDF sea el documento esperado y esté firmado (en modo simulado lo acepta)
+async function revisarDocumento(esperado, { imagenes = [], documentos = [], texto = '' }, emit) {
+  if (!SET.has) return [{ corresponde: true, firmado: true, observacion: 'Modo simulado: lo acepté sin revisar el contenido. Con Claude activo reviso que sea el documento correcto y que esté firmado.' }, null]
+  return ask(SYS_DOC, `Documento esperado: ${esperado}.${texto ? `\nLo que escribió quien lo mandó: "${texto}"` : ''}`, { schema: SCHEMA_DOC, images: imagenes, documentos, emit })
+}
+const blobDe = async (url) => (await fetch(url)).blob()
+const fechaCorta = (iso) => iso.slice(8, 10) + '-' + iso.slice(5, 7)
+// Rito recuerda al capataz y, si sigue sin llegar, se lo pide al otro turno y deja el caso a oficina técnica
+function seguimiento(forzar) {
+  const ahora = Date.now(), hechos = []
+  for (const p of S.pedidos.filter((x) => x.estado === 'pedido')) {
+    const min = (ahora - (p.ts || ahora)) / 60000, st = step(p.step_id), nombre = (p.capataz || capatazDe(p.chat)).split(' ')[0]
+    const item = [{ step_id: p.step_id, documento: p.documento, nombre: st.nombre }]
+    if (!p.recordatorios && (forzar || min >= 2)) {
+      Object.assign(p, { recordatorios: 1, recordado: now() })
+      S.chats[p.chat]?.push({ id: nid(), de: 'agente', tipo: 'pedido', hora: now(), pose: 'foto', pedidos: item, sugerencias: ['Te lo mando hoy', 'No lo tengo, ¿quién lo firma?'],
+        texto: `${nombre}, te recuerdo el **${minus(p.documento)}** de **${st.nombre}**. Oficina técnica lo necesita antes del ${fechaCorta(CORTE_ACTUAL)} para cerrar la tarea. Si ya está firmado, sácale una foto con el botón.` })
+      hechos.push(`Le recordé a ${p.capataz} el ${minus(p.documento)}`)
+    } else if (p.recordatorios === 1 && !p.escalado && (forzar || min >= 4)) {
+      const crew = D.CUADRILLAS.find((c) => c.id === p.cuadrilla), otro = crew?.turnos.find((x) => `${crew.id}-${x.id}` !== p.chat)
+      Object.assign(p, { escalado: true, escalado_hora: now(), otro: otro?.capataz || '' })
+      if (otro) S.chats[`${crew.id}-${otro.id}`]?.push({ id: nid(), de: 'agente', tipo: 'pedido', hora: now(), pose: 'foto', pedidos: item, sugerencias: ['Lo busco y te aviso'],
+        texto: `Hola ${otro.capataz.split(' ')[0]}, ¿me ayudas? Falta el **${minus(p.documento)}** de **${st.nombre}** y ${nombre} no ha podido mandarlo. Si lo tienes a mano, sácale una foto con el botón.` })
+      hechos.push(`Escalé el ${minus(p.documento)}: ${otro ? `se lo pedí también a ${otro.capataz} y ` : ''}queda en la bandeja de oficina técnica`)
+    }
+  }
+  if (hechos.length) log('Rito, documentos', hechos.join('. '))
+  return hechos
 }
 function decidir(ev, msg) {
   const st = step(ev.step_id)
@@ -593,13 +681,13 @@ const routes = {
     const tareas_hoy = Object.fromEntries(D.CUADRILLAS.map((c) => [c.id, tareasHoy(S.steps, c.id)]))
     const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
     return {
-      validacion: validarEdp(edp), pedidos: S.pedidos, documentos: S.documentos,
+      validacion: validarEdp(edp), pedidos: S.pedidos, documentos: S.documentos, escenario: ESCENARIO, escenarios: ESCENARIOS,
       proyecto: D.PROYECTO, partidas: D.PARTIDAS, cuadrillas: D.CUADRILLAS, lecciones: D.LECCIONES, edp_anteriores: D.EDP_ANTERIORES, cumplimiento: S.cumplimiento,
       rollup: rollup(steps), curva_s: curvaS(S.steps), kpis: kpis(S.steps), steps, tareas_hoy,
       chats: S.chats, clima: CLIMA, vivo: VIVO && { conectado: VIVO.estado.conectado, via: VIVO.estado.via }, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
       produccion_turnos: produccion(), entregas: S.entregas, evidencias: S.evidencias.slice(-30),
       edp, analisis_edp: S.analisis_edp, resumen_manana: S.resumen_manana,
-      bandeja_total: pend.length + S.cnc.filter((x) => !x.visto).length + (S.analisis_edp?.alertas.length || 0) + S.propuestas.filter((x) => x.estado === 'pendiente').length,
+      bandeja_total: pend.length + S.cnc.filter((x) => !x.visto).length + (S.analisis_edp?.alertas.length || 0) + S.propuestas.filter((x) => x.estado === 'pendiente').length + S.pedidos.filter((x) => x.escalado && x.estado === 'pedido').length,
       plan: (PLAN_CACHE = planState()),
       ficha: { ...FICHA, presupuesto: PRESUPUESTO, organigrama: organigrama(), dotacion: dotacion(D.CUADRILLAS) },
       warroom: warroomState(edp, PLAN_CACHE),
@@ -721,6 +809,7 @@ const routes = {
   },
   'POST /api/settings/test': async () => { const r = await ask('Responde solo: ok', 'ping'); if (!r) throw new Error('Esta vista no puede usar Claude.'); return { ok: true, meta: r[1] } },
   'POST /api/reset': () => { S = sembrar(); return { ok: true } },
+  'POST /api/escenario': (b) => { cambiarEscenario(b.id); VIVO?.enviar({ tipo: 'escenario', id: ESCENARIO }); log('Demo', `Escenario: ${ESCENARIOS[ESCENARIO].nombre}`); return { ok: true } },
 
   'POST /api/evidencia': async (_, fd, __, emit) => {
     const crew = D.CUADRILLAS.find((c) => c.id === fd.get('cuadrilla')), turno = fd.get('turno') || 'D', texto = fd.get('texto') || ''
@@ -740,7 +829,23 @@ const routes = {
     const alts = candidatasAlternativas(S.steps, crew.id, /lluv|llov|clima|viento/.test(norm(dicho)))
     emit({ type: 'step', text: `Cargué ${ctx.length} tareas abiertas de su cuadrilla y ${alts.length} alternativas listas` })
     let out, meta = null
-    if (SET.has) {
+    const pedido = fd.get('pedido') && S.pedidos.find((p) => p.step_id === fd.get('pedido'))
+    if (pedido && adj.imagenes.length + adj.documentos.length) {
+      // Respuesta a un pedido de oficina técnica: ya se sabe a qué tarea y documento corresponde; Rito revisa que sirva
+      const st = step(pedido.step_id)
+      emit({ type: 'step', text: `Reviso que sea el ${minus(pedido.documento)} de ${st.nombre} y que esté firmado` })
+      let r
+      try { [r, meta] = await revisarDocumento(`${pedido.documento} de la tarea «${st.nombre}»`, { imagenes: adj.imagenes.map((i) => i.blob), documentos: adj.documentos, texto: dicho }, emit) }
+      catch (e) { chat.push({ id: nid(), de: 'agente', hora: now(), texto: 'No pude revisar el documento ahora. Inténtalo de nuevo en un momento.', error: true }); throw e }
+      const base = { step_id: '', avance_reportado: 0, confianza: 0, candidatos: [], es_documento_exigido: false, infringe_restriccion_turno: false, causa: '', imputable_mandante: false, alternativas: [] }
+      out = r.corresponde && r.firmado
+        ? { ...base, resultado: 'marcada', step_id: st.id, avance_reportado: st.avance, confianza: 0.9, es_documento_exigido: true, razon: `Documento pedido por oficina técnica. ${r.observacion}`,
+          respuesta: `Recibido y revisado: **${minus(pedido.documento)}** de ${st.nombre}. Se lo pasé a oficina técnica y el pedido queda cerrado. ¡Gracias!`,
+          sugerencias: ['¿Qué hago ahora?', '¿Me falta algún otro documento?'] }
+        : { ...base, resultado: 'insuficiente', razon: r.observacion,
+          respuesta: `Revisé la foto y todavía no me sirve: ${r.observacion} ¿Me mandas otra${r.corresponde && !r.firmado ? ' con la firma' : ''}? Toca de nuevo el botón del pedido.`,
+          sugerencias: ['No lo tengo, ¿quién lo firma?'] }
+    } else if (SET.has) {
       const nVer = adj.imagenes.length + adj.documentos.length
       emit({ type: 'step', text: nVer ? `Rito está revisando ${nVer === 1 ? 'el adjunto' : `${nVer} adjuntos`} contra los criterios de aceptación` : 'Rito está leyendo el mensaje' })
       const hist = chat.slice(0, -1).slice(-6).filter((m) => m.texto).map((m) => `${m.de}: ${m.texto}`).join('\n')
@@ -757,6 +862,8 @@ ${JSON.stringify(alts.map(({ valor_pendiente, hito_cobrable, ...a }, i) => ({ ..
 Conversación reciente de este turno:
 ${hist || '(sin mensajes)'}
 
+Documentos que oficina técnica le pidió y aún no llegan: ${JSON.stringify(S.pedidos.filter((p) => p.estado === 'pedido' && p.cuadrilla === crew.id).map((p) => ({ step_id: p.step_id, documento: p.documento, tarea: step(p.step_id).nombre })))}
+
 Mensaje nuevo del capataz: ${texto || (audio ? '(mandó una nota de voz)' : '(solo adjuntos, sin texto)')}
 ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.imagenes.map((i) => i.blob), documentos: adj.documentos, emit })
       } catch (e) { chat.push({ id: nid(), de: 'agente', hora: now(), texto: 'No pude procesar tu mensaje ahora. Inténtalo de nuevo en un momento.', error: true }); throw e }
@@ -767,6 +874,9 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     } else {
       emit({ type: 'step', text: 'Modo simulado: aplicando reglas por palabras clave' }); await pausa(500)
       out = ejecucionSimulada(dicho, adj.imagenes.length + adj.documentos.length, ctx, turno, alts)
+      const pend = S.pedidos.filter((p) => p.estado === 'pedido' && p.cuadrilla === crew.id)
+      if (/falta.*document|document.*(pendiente|falta)/.test(norm(dicho)) && !adj.imagenes.length && !adj.documentos.length)
+        out = { ...out, resultado: 'consulta', step_id: '', respuesta: pend.length ? `Te faltan ${pend.length === 1 ? 'este documento' : `estos ${pend.length} documentos`}:\n${pend.map((p) => `- ${minus(p.documento)} de **${step(p.step_id).nombre}**`).join('\n')}\nMándame una foto o el PDF y yo lo anoto.` : 'No te falta ningún documento. ¡Todo al día!', sugerencias: ['¿Qué hago ahora?'] }
     }
     emit({ type: 'step', text: 'Actualizando el avance de la obra' })
     // La foto es sugerida, no obligatoria: sin respaldo el avance se anota igual y lo valida oficina técnica
@@ -809,11 +919,11 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     const ev = S.evidencias.find((e) => mismo(e.id, b.ev)); const st = step(b.step_id); const chat = S.chats[ev.chat]
     chat.forEach((m) => { if (m.ev === ev.id) delete m.alternativas })
     const esDoc = st.avance >= 1 && docRequerido(st.evidencia_exigida) && !st.docs.includes(st.evidencia_exigida)
-    const nombre = esDoc ? `Completar ${st.evidencia_exigida.toLowerCase()}: ${st.nombre}` : st.nombre
+    const nombre = esDoc ? `Completar ${minus(st.evidencia_exigida)}: ${st.nombre}` : st.nombre
     chat.push({ id: nid(), de: 'capataz', hora: now(), texto: `Vamos con: ${nombre}` })
     const c = S.cnc.find((x) => x.id === ev.id); if (c) c.alternativa = nombre
-    if (esDoc) chat.push({ id: nid(), de: 'agente', hora: now(), pose: 'foto', texto: `Buena elección: la tarea ya está hecha y solo falta **${st.evidencia_exigida.toLowerCase()}** para cerrarla. Mándame una foto del documento firmado y yo lo dejo como respaldo.`, sugerencias: ['¿Quién tiene que firmarlo?', 'Avísale al supervisor'] })
-    else chat.push({ id: nid(), de: 'agente', hora: now(), texto: `Perfecto. Dejé **${st.etapa.toLowerCase()}** como tu tarea de hoy y le avisé al supervisor del cambio. La evidencia que pide es: ${st.evidencia_exigida.toLowerCase()}.`, sugerencias: ['¿Qué materiales necesito?', 'Terminé'] })
+    if (esDoc) chat.push({ id: nid(), de: 'agente', hora: now(), pose: 'foto', texto: `Buena elección: la tarea ya está hecha y solo falta **${minus(st.evidencia_exigida)}** para cerrarla. Mándame una foto del documento firmado y yo lo dejo como respaldo.`, sugerencias: ['¿Quién tiene que firmarlo?', 'Avísale al supervisor'] })
+    else chat.push({ id: nid(), de: 'agente', hora: now(), texto: `Perfecto. Dejé **${st.etapa.toLowerCase()}** como tu tarea de hoy y le avisé al supervisor del cambio. La evidencia que pide es: ${minus(st.evidencia_exigida)}.`, sugerencias: ['¿Qué materiales necesito?', 'Terminé'] })
     log('Agente 1, ejecución', `Reprogramó a ${st.id} por ${c?.causa}`); return { ok: true }
   },
   'POST /api/validacion/:id': (b, _, id) => {
@@ -868,7 +978,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
       await pausa(500)
       out = {
         resumen: `El EDP está listo por **$${Math.round(edp.totales.neto / 1e6)} millones netos**. Antes de firmar, conviene cerrar ${edp.faltantes.length} respaldos que el mandante ya observó en EDP anteriores. (Modo simulado: reglas fijas.)`,
-        alertas: [...edp.faltantes.map((f) => { const lec = /torque/i.test(f.documento) ? 'L1' : /END/.test(f.documento) ? 'L5' : ''; return { partida: f.step.split('-S')[0], severidad: lec ? 'alta' : 'media', mensaje: `Se cobra «${f.nombre}» sin ${f.documento.toLowerCase()}.`, accion: `Pedir ${f.documento.toLowerCase()} a la cuadrilla antes del corte.`, leccion: lec } }),
+        alertas: [...edp.faltantes.map((f) => { const lec = /torque/i.test(f.documento) ? 'L1' : /END/.test(f.documento) ? 'L5' : ''; return { partida: f.step.split('-S')[0], severidad: lec ? 'alta' : 'media', mensaje: `Se cobra «${f.nombre}» sin ${minus(f.documento)}.`, accion: `Pedir ${minus(f.documento)} a la cuadrilla antes del corte.`, leccion: lec } }),
           ...edp.cumplimiento_faltante.map((d) => ({ partida: 'Cumplimiento', severidad: 'media', mensaje: `Falta ${d.documento}; el contrato permite retener $${D.RETENCION_POR_DOCUMENTO.toLocaleString('es-CL')}.`, accion: 'Cargar el documento antes del corte.', leccion: '' }))],
         carta_conductora: `Adjuntamos el EDP N° ${edp.numero} del período ${edp.periodo} con sus respaldos por partida.`,
       }
@@ -877,10 +987,49 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     log('Agente 2, financiero', `EDP 3 revisado: ${out.alertas.length} alertas`, meta); return S.analisis_edp
   },
   'GET /api/edp/validacion': () => validarEdp(calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)),
+  // Rito consigue los documentos que faltan: busca en lo cargado, pide el resto al capataz del turno con un borrador y hace seguimiento
+  'POST /api/edp/conseguir-documentos': async (_, __, ___, emit = () => {}) => {
+    const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
+    const faltan = edp.faltantes.filter((f) => !S.pedidos.some((p) => p.step_id === f.step && p.estado === 'pedido'))
+    emit({ type: 'step', text: faltan.length ? `Faltan ${faltan.length} ${faltan.length === 1 ? 'documento' : 'documentos'} de terreno para emitir el EDP` : 'No faltan documentos de terreno' })
+    const encontrados = [], porPedir = []
+    for (const f of faltan) {
+      emit({ type: 'step', text: `Busco el ${minus(f.documento)} de ${f.nombre} en las fotos y adjuntos que ya llegaron` })
+      const ev = candidatoCargado(f)
+      if (!ev) { porPedir.push(f); continue }
+      emit({ type: 'step', text: `${capatazDe(ev.chat)} mandó algo parecido el ${fechaCorta(ev.fecha)}: "${ev.texto}". Reviso si sirve` })
+      let r = null
+      try { [r] = await revisarDocumento(`${f.documento} de la tarea «${f.nombre}»`, { imagenes: SET.has ? await Promise.all(ev.imagenes.map(blobDe)) : [], texto: ev.texto }, emit) } catch { r = null }
+      if (r?.corresponde && r.firmado) {
+        const st = step(f.step)
+        aplicar(st, st.avance, true); ev.doc_usado = st.id
+        S.pedidos = S.pedidos.filter((p) => p.step_id !== st.id)
+        S.pedidos.push({ id: nid(), step_id: st.id, documento: f.documento, cuadrilla: st.cuadrilla, chat: ev.chat, capataz: capatazDe(ev.chat), estado: 'encontrado', hora: now(), recibido: now(),
+          fuente: `foto del chat de ${capatazDe(ev.chat)} del ${fechaCorta(ev.fecha)}`, observacion: r.observacion })
+        S.chats[ev.chat]?.push({ id: nid(), de: 'agente', hora: now(), texto: `${capatazDe(ev.chat).split(' ')[0]}, la foto que me mandaste el ${fechaCorta(ev.fecha)} era el **${minus(f.documento)}** de **${f.nombre}**. Ya lo dejé anotado, gracias.` })
+        encontrados.push(f)
+        emit({ type: 'step', text: `Sirve: lo vinculé a ${f.nombre}` })
+      } else {
+        emit({ type: 'step', text: `No sirve${r?.observacion ? `: ${r.observacion}` : ''}` })
+        porPedir.push(f)
+      }
+    }
+    let a = []
+    if (porPedir.length) {
+      emit({ type: 'step', text: `Armé un borrador prellenado de ${porPedir.length === 1 ? 'el documento' : `los ${porPedir.length} documentos`} con los datos de cada tarea, para que solo lo firmen` })
+      a = pedirDocumentos(porPedir)
+      for (const x of a) emit({ type: 'step', text: `Se ${x.n === 1 ? 'lo' : 'los'} pedí a ${x.capataz} (${D.TURNOS[x.chat.split('-')[1]].nombre.toLowerCase()}) por su chat, con notificación al teléfono` })
+      emit({ type: 'step', text: 'Si no llega, le recuerdo y después se lo pido al otro turno y te aviso aquí' })
+    }
+    const texto = [encontrados.length && `Encontré ${encontrados.length} en lo ya cargado`, a.length && `pedí ${porPedir.length} a ${a.map((x) => x.capataz).join(' y ')}`].filter(Boolean).join(' y ') || 'No faltaban documentos'
+    log('Rito, documentos', texto)
+    return { ok: true, encontrados: encontrados.length, pedidos: porPedir.length, a, texto }
+  },
+  'POST /api/edp/seguimiento': (b) => ({ ok: true, hechos: seguimiento(!!b.forzar) }),
   'POST /api/edp/pedir-todos': () => {
     const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
-    const n = pedirDocumentos(edp.faltantes)
-    log('Agente 2, financiero', `Pidió ${n} documentos a las cuadrillas`); return { ok: true, pedidos: n }
+    const a = pedirDocumentos(edp.faltantes), n = a.reduce((x, y) => x + y.n, 0)
+    log('Agente 2, financiero', `Pidió ${n} documentos a ${a.map((x) => x.capataz).join(', ') || 'nadie'}`); return { ok: true, pedidos: n, a }
   },
   // Oficina técnica carga un documento (de una tarea o del mandante); Rito revisa que sea el que corresponde
   'POST /api/edp/documento': async (_, fd, __, emit = () => {}) => {
@@ -911,9 +1060,9 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
   },
   'POST /api/edp/pedir-respaldo': (b) => {
     const st = step(b.step_id)
-    pedirDocumentos([{ step: st.id, nombre: st.nombre, documento: st.evidencia_exigida, cuadrilla: st.cuadrilla }])
-    if (S.analisis_edp) S.analisis_edp.alertas = S.analisis_edp.alertas.filter((a) => !(b.step_id.startsWith(a.partida) || a.mensaje.includes(st.nombre)))
-    log('Agente 2, financiero', `Pidió ${st.evidencia_exigida} a ${st.cuadrilla}`); return { ok: true }
+    const a = pedirDocumentos([{ step: st.id, nombre: st.nombre, documento: st.evidencia_exigida, cuadrilla: st.cuadrilla }])
+    if (S.analisis_edp) S.analisis_edp.alertas = S.analisis_edp.alertas.filter((x) => !(b.step_id.startsWith(x.partida) || x.mensaje.includes(st.nombre)))
+    log('Agente 2, financiero', `Pidió ${st.evidencia_exigida} a ${a[0]?.capataz || st.cuadrilla}`); return { ok: true, a }
   },
   'POST /api/edp/linea/:codigo': (b, _, codigo) => {
     S.revision[codigo] = { estado: b.accion, comentario: b.comentario || '', hora: now() }
@@ -991,7 +1140,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
 
 // ---------------------------------------------------------------- en vivo entre dispositivos
 const SALA = new URLSearchParams(window.location?.search || '').get('sala') || 'obra-demo'
-const NO_DIFUNDIR = /^\/api\/(settings|state)/
+const NO_DIFUNDIR = /^\/api\/(settings|state|escenario)/
 const MAX_REALTIME = 240000 // Supabase Realtime acepta mensajes de hasta 256 KB
 let VIVO = null, respondiendo = null, alDia = false
 const capatazDe = (chat) => { const [c, t] = String(chat).split('-'); return D.CUADRILLAS.find((x) => x.id === c)?.turnos.find((x) => x.id === t)?.capataz || 'Un capataz' }
@@ -1009,7 +1158,10 @@ function describirCambio(ops) {
   const pedidos = enChats.filter((c) => c.nuevos.some((x) => x.tipo === 'pedido')).map((c) => c.chat)
   if (pedidos.length) {
     const a = pedidos.length === 1 ? capatazDe(pedidos[0]) : `${pedidos.length} capataces`
-    return { texto: `Oficina técnica pidió documentos a ${a}`, texto_capataz: 'Oficina técnica te pidió documentos', chats: pedidos }
+    // Detalle por chat para la notificación del teléfono (solo nombres de documentos y tareas, sin montos)
+    const detalle = enChats.filter((c) => pedidos.includes(c.chat)).map((c) => ({ chat: c.chat, capataz: capatazDe(c.chat),
+      documentos: c.nuevos.filter((x) => x.tipo === 'pedido').flatMap((x) => (x.pedidos || []).map((d) => d.documento)) }))
+    return { texto: `Oficina técnica pidió documentos a ${a}`, texto_capataz: 'Oficina técnica te pidió documentos', chats: pedidos, pedido: detalle }
   }
   const st = ops.find((o) => o.k === 'steps')?.up.find((x) => { const a = S.steps.find((y) => y.id === x.id); return a && a.avance !== x.avance })
   if (st) return { texto: `Avance al ${Math.round(st.avance * 100)}%: ${st.nombre}` }
@@ -1040,22 +1192,24 @@ function restaurarIwp() {
 }
 function difundir(antes, ruta) {
   if (!VIVO || NO_DIFUNDIR.test(ruta)) return
-  if (ruta === '/api/reset') return VIVO.enviar({ tipo: 'reset' })
+  if (ruta === '/api/reset') return VIVO.enviar({ tipo: 'reset', escenario: ESCENARIO })
   copiarIwp()
   const ops = parche(antes, S)
   if (ops.length) VIVO.enviar({ tipo: 'parche', p: paquete(ops) })
 }
 function recibir(m) {
-  if (m.tipo === 'reset') { S = sembrar(); avisar('Se reinició la demo en otro dispositivo') }
+  if (m.tipo === 'reset') { if (ESCENARIOS[m.escenario]) cambiarEscenario(m.escenario); else S = sembrar(); avisar('Se reinició la demo en otro dispositivo') }
+  else if (m.tipo === 'escenario') { if (ESCENARIOS[m.id] && m.id !== ESCENARIO) { cambiarEscenario(m.id); avisar(`La demo cambió a «${ESCENARIOS[m.id].nombre}»`) } }
   else if (m.tipo === 'parche') { const ops = desempacar(m.p); const txt = describirCambio(ops); aplicarParche(S, ops); restaurarIwp(); avisar(txt) }
   else if (m.tipo === 'hola') {
     // Llegó otro dispositivo: le mando lo que cambió desde la semilla (si otro ya respondió, no repito)
     clearTimeout(respondiendo)
-    respondiendo = setTimeout(() => { copiarIwp(); const ops = parche(SEMILLA, S); if (ops.length) VIVO.enviar({ tipo: 'estado', para: m.de, p: paquete(ops) }) }, 150 + Math.random() * 600)
+    respondiendo = setTimeout(() => { copiarIwp(); const ops = parche(SEMILLA, S); VIVO.enviar({ tipo: 'estado', para: m.de, escenario: ESCENARIO, p: paquete(ops) }) }, 150 + Math.random() * 600)
   } else if (m.tipo === 'estado') {
     if (m.para !== VIVO.estado.yo) return clearTimeout(respondiendo)
     if (alDia) return
     alDia = true
+    if (ESCENARIOS[m.escenario] && m.escenario !== ESCENARIO) cambiarEscenario(m.escenario)
     aplicarParche(S, desempacar(m.p))
     restaurarIwp()
     avisar('Al día con lo que pasó en los otros dispositivos')

@@ -94,7 +94,7 @@ describe('validación del EDP', () => {
     const s = await llamar('/api/state', null, 'GET')
     const pedido = s.pedidos.find((p) => p.step_id === ev.step_id)
     expect(pedido.estado).toBe('pedido')
-    const chat = s.chats[`${pedido.cuadrilla}-D`]
+    const chat = s.chats[pedido.chat]
     expect(chat.at(-1).texto).toMatch(/necesita|falta/)
     expect(chat.at(-1).texto).not.toMatch(/estado de pago|\$|monto/i)
     // oficina técnica carga el documento (modo simulado: se acepta)

@@ -192,7 +192,23 @@ function cuerpo(d, rnd) {
   }
 }
 
-function documentoPdf(s, d) {
+// Borrador para firmar: Rito prellena el documento con los datos de la tarea y deja en blanco lo que se mide
+const MEDIDO = /aplicado|medida|desviaci|resultado|lectura|informe|estado|temperatura|tiempo|presi|valor|asistentes/i
+export function borrador(s, stepId) {
+  const st = s.steps.find((x) => x.id === stepId)
+  const l = s.edp.lineas.find((x) => x.codigo === st.partida)
+  const d = { tipo: 'partida', partida: st.partida, descripcion: l?.descripcion || '', step: st.id, iwp: st.iwp, tarea: st.nombre,
+    documento: st.evidencia_exigida, cuadrilla: st.cuadrilla, archivo: `borrador-${st.id}` }
+  const c = cuerpo(d, azar(d.archivo))
+  const blancas = c.head.map((h) => MEDIDO.test(h))
+  return { ...d, head: c.head, body: c.body.map((fila) => fila.map((v, i) => (blancas[i] ? '' : v))), nota: c.nota || '' }
+}
+
+export async function borradorPdf(s, stepId) {
+  return new Blob([documentoPdf(s, borrador(s, stepId), true)], { type: 'application/pdf' })
+}
+
+function documentoPdf(s, d, esBorrador = false) {
   const P = s.proyecto
   const doc = new jsPDF({ unit: 'pt', format: 'letter' })
   const W = doc.internal.pageSize.getWidth()
@@ -206,7 +222,7 @@ function documentoPdf(s, d) {
   doc.text(doc.splitTextToSize(d.documento, W - 200)[0], 40, 40)
   doc.setFontSize(9)
   doc.setFont('helvetica', 'normal')
-  doc.text('Documento sintético de demostración', W - 40, 40, { align: 'right' })
+  doc.text(esBorrador ? 'Borrador para firmar, prellenado por Rito' : 'Documento sintético de demostración', W - 40, 40, { align: 'right' })
   doc.setTextColor(20)
   const info =
     d.tipo === 'partida'
@@ -233,7 +249,7 @@ function documentoPdf(s, d) {
     styles: { fontSize: 9, cellPadding: 2 },
     columnStyles: { 0: { fontStyle: 'bold', cellWidth: 120 } },
   })
-  const c = cuerpo(d, azar(d.archivo))
+  const c = esBorrador ? d : cuerpo(d, azar(d.archivo))
   autoTable(doc, {
     startY: doc.lastAutoTable.finalY + 14,
     head: [c.head],
@@ -262,6 +278,13 @@ function documentoPdf(s, d) {
         ]
   doc.setFontSize(9)
   firmas.forEach(([rol, x]) => {
+    if (esBorrador) {
+      doc.setDrawColor(20)
+      doc.setLineWidth(0.6)
+      doc.line(x, y, x + 200, y)
+      doc.text(rol, x, y + 14)
+      return
+    }
     // rúbrica dibujada: deja claro que el documento viene firmado sin imitar a nadie
     doc.setDrawColor(31, 79, 209)
     doc.setLineWidth(1.2)

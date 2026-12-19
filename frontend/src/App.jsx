@@ -5,9 +5,10 @@ import OrgBalkan from './OrgBalkan.jsx'
 import { avatar, CASCOS } from './avatar.js'
 import { POSES, RITO_LOGO, poseDe } from './rito.js'
 import { VARIABLES, PRESETS, escenario, tornado } from './whatif.js'
-import { api, clp, css, descargar, edpPdf, fecha, mm, num, pct, post, shortModel, stream } from './lib.js'
+import { api, clp, css, descargar, edpPdf, fecha, minus, mm, num, pct, post, shortModel, stream } from './lib.js'
 import { ACEPTA, tipoDe } from './standalone/adjuntos.js'
 import { reloj, useNotaDeVoz, vozDisponible, vozTranscribe } from './voz.js'
+import { avisarCapataz, prepararAvisos } from './avisos.js'
 
 // La app Android (Capacitor) es solo Rito para el capataz: una IA para marcar avances.
 // En la web se puede ver igual con ?capataz o compilando con VITE_SOLO_CAPATAZ=1.
@@ -130,6 +131,14 @@ const GUIA = [
   ['plan', 'Importa la nueva revisión del programa', 'Las actividades de P6 se bajan solas a steps con la BMP.'],
   ['gerencia', 'Pregunta cuánto facturamos', 'La respuesta llega en vivo y dice de dónde sale cada cifra.'],
 ]
+// Demo 2: el avance está completo y lo que falta son documentos
+const GUIA_DOCS = [
+  ['ot', 'Pídele a Rito que consiga los documentos', 'Busca primero en lo que ya llegó y pide el resto al capataz del turno, con un borrador para firmar.'],
+  ['capataz', 'Responde el pedido como Ana Muñoz o Pedro Soto', 'Toca "Mandar foto o PDF" en el mensaje de Rito: lo revisa y cierra el pedido.'],
+  ['ot', 'Haz seguimiento y descarga la carpeta', 'Si algo no llega, Rito recuerda y escala. Con todo listo, baja el .zip.'],
+  ['mandante', 'Aprueba, observa y descarga la carpeta', 'Cada decisión queda trazada por partida.'],
+  ['gerencia', 'Pregunta cuánto facturamos', 'La respuesta llega en vivo y dice de dónde sale cada cifra.'],
+]
 
 export default function App() {
   const [s, setS] = useState(null)
@@ -157,6 +166,7 @@ export default function App() {
   if (!s) return <div className="loading">{err || 'Cargando la obra…'}</div>
   const cfg = s.settings
   const ctx = { s, run, runAgent, act, load, setRol }
+  const guiaPasos = s.escenario === 'documentos' ? GUIA_DOCS : GUIA
 
   if (SOLO_CAPATAZ) return (
     <Ctx.Provider value={ctx}>
@@ -173,6 +183,12 @@ export default function App() {
           <button className={'proj' + (rol === 'proyecto' ? ' on' : '')} onClick={() => setRol('proyecto')} title="Ver ficha del proyecto">
             <small><Icon n="pin" s={12} /> Proyecto · datos sintéticos</small><b>{s.proyecto.nombre.split(',')[0]}</b>
           </button>
+          {s.escenarios && <label className="demo-esc"><small>Escenario de la demo</small>
+            <select value={s.escenario} onChange={(e) => run(() => post('/api/escenario', { id: e.target.value }))}>
+              {Object.entries(s.escenarios).map(([id, x]) => <option key={id} value={id}>{x.nombre}</option>)}
+            </select>
+            <small>{s.escenarios[s.escenario].detalle}</small>
+          </label>}
           <nav className="roles" aria-label="Rol">
             {ROLES.map(([id, l, ic, sub]) => (
               <button key={id} className={rol === id ? 'on' : ''} aria-current={rol === id ? 'page' : undefined} onClick={() => setRol(id)}>
@@ -194,8 +210,8 @@ export default function App() {
         <div className="content">
         {guia && (
           <section className="guide">
-            <div className="guide-h"><b>Prueba la demo en {GUIA.length} pasos</b><button className="link" onClick={() => setGuia(false)}>Ocultar</button></div>
-            <ol>{GUIA.map(([r, t, d], i) => (
+            <div className="guide-h"><b>Prueba la demo en {guiaPasos.length} pasos</b><button className="link" onClick={() => setGuia(false)}>Ocultar</button></div>
+            <ol>{guiaPasos.map(([r, t, d], i) => (
               <li key={i} className={r === rol ? 'here' : ''}><button onClick={() => setRol(r)}><span className="n">{i + 1}</span><span><b>{t}</b><small>{d}</small></span></button></li>
             ))}</ol>
           </section>
@@ -262,7 +278,7 @@ const RAPIDAS = [
 const CLAVE_ENFOCADO = 'rito-chat-enfocado'
 function Capataz() {
   const { s } = useApp()
-  const [key, setKey] = useState('C1-D')
+  const [key, setKey] = useCapatazElegido(s)
   const [draft, setDraft] = useState('')
   const [enfocado, setEnfocado] = useState(() => { try { return localStorage.getItem(CLAVE_ENFOCADO) === '1' } catch { return false } })
   useEffect(() => { try { localStorage.setItem(CLAVE_ENFOCADO, enfocado ? '1' : '0') } catch { /* modo privado o sin almacenamiento */ } }, [enfocado])
@@ -288,6 +304,7 @@ function Capataz() {
             <Icon n={enfocado ? 'collapse' : 'expand'} s={16} /> {enfocado ? 'Ver detalle' : 'Enfocar chat'}
           </button>
         </div>
+        <PedidosAbiertos chat={`${c.id}-${tu.id}`} onVer={setKey} />
         <Phone c={c} tu={tu} chat={s.chats[`${c.id}-${tu.id}`]} draft={draft} setDraft={setDraft} />
       </div>
       <div className="cap-right" id="cap-detalle" hidden={enfocado}>
@@ -319,7 +336,7 @@ function ListaTareas({ tareas, onElegir }) {
         <div className="t-top"><b>{t.etapa}</b><span>{pct(t.avance)}</span></div>
         <small>{t.iwp_nombre}</small>
         <Bar v={t.avance} />
-        <small className="muted">Evidencia: {t.evidencia_exigida.toLowerCase()}{t.bajo_techo ? ' · se puede hacer con lluvia' : ''}</small>
+        <small className="muted">Evidencia: {minus(t.evidencia_exigida)}{t.bajo_techo ? ' · se puede hacer con lluvia' : ''}</small>
       </button></li>))}</ul>
     {tareas.length === 0 && <p className="muted">Sin tareas abiertas cerca de hoy.</p>}
   </>
@@ -328,7 +345,8 @@ function ListaTareas({ tareas, onElegir }) {
 // App del capataz (APK): solo el chat con Rito y sus tareas del día, sin montos ni otras vistas
 function AppCapataz({ err, setErr }) {
   const { s, act } = useApp()
-  const [key, setKey] = useState('C1-D')
+  const [key, setKey] = useCapatazElegido(s)
+  useAvisosCapataz(key, setKey)
   const [draft, setDraft] = useState('')
   const [verTareas, setVerTareas] = useState(false)
   const [crew, turno] = key.split('-')
@@ -350,6 +368,7 @@ function AppCapataz({ err, setErr }) {
       </header>
       {s.clima && <p className="solo-clima"><Icon n="rain" s={18} /><span><b>Hoy</b> {s.clima.hoy}. <b>Mañana</b> {s.clima.manana}.</span></p>}
       <AvisoVivo chat={`${c.id}-${tu.id}`} />
+      <PedidosAbiertos chat={`${c.id}-${tu.id}`} onVer={setKey} />
       {err && <div className="banner err" role="alert">{err}<button className="link" onClick={() => setErr('')}>Cerrar</button></div>}
       {verTareas && (
         <section id="solo-tareas" className="solo-tareas" aria-label="Tareas de hoy">
@@ -362,6 +381,82 @@ function AppCapataz({ err, setErr }) {
       {act && act.path !== '/api/evidencia' && <Activity a={act} />}
     </div>
   )
+}
+
+// Borrador del documento que pidió oficina técnica, prellenado por Rito con los datos de la tarea
+function BorradorDoc({ d, onClose }) {
+  const { s } = useApp()
+  const [b, setB] = useState(null)
+  const [m, setM] = useState('')
+  const cerrar = useRef(null)
+  useEffect(() => { import('./edpZip.js').then((x) => setB(x.borrador(s, d.step_id))) }, [d.step_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const antes = document.activeElement
+    cerrar.current?.focus()
+    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', esc, true)
+    return () => { window.removeEventListener('keydown', esc, true); antes?.focus?.() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const pdf = async () => {
+    try { const x = await import('./edpZip.js'); await descargar(await x.borradorPdf(s, d.step_id), `borrador-${d.step_id}.pdf`); setM('Borrador descargado.') }
+    catch { setM('No se pudo descargar en esta vista.') }
+  }
+  return (
+    <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="sheet borrador" role="dialog" aria-modal="true" aria-labelledby="borr-t">
+        <small className="muted">Borrador para firmar, prellenado por Rito</small>
+        <h3 id="borr-t">{d.documento}</h3>
+        {!b ? <p className="muted">Armando el borrador…</p> : <>
+          <dl className="borr-info"><dt>Tarea</dt><dd>{b.tarea}</dd><dt>Paquete</dt><dd>{b.iwp}</dd><dt>Cuadrilla</dt><dd>{b.cuadrilla}</dd><dt>Fecha</dt><dd>{fecha(s.proyecto.hoy)}</dd></dl>
+          <div className="borr-tabla"><table className="tbl"><thead><tr>{b.head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+            <tbody>{b.body.map((f, i) => <tr key={i}>{f.map((v, j) => <td key={j} className={v === '' ? 'vacio' : ''}>{v}</td>)}</tr>)}</tbody></table></div>
+          <p className="muted small">Lo que está en blanco se completa en terreno. Complétalo a mano, que lo firme el supervisor y mándame la foto.</p>
+        </>}
+        {m && <small className="muted" role="status">{m}</small>}
+        <div className="row-btns"><button className="btn" onClick={pdf} disabled={!b}><Icon n="down" s={16} /> Descargar PDF</button><button ref={cerrar} className="btn primary" onClick={onClose}>Cerrar</button></div>
+      </div>
+    </div>
+  )
+}
+
+// Pedidos de documentos abiertos: los del capataz que mira la pantalla y, si hay, los de otros capataces
+function PedidosAbiertos({ chat, onVer }) {
+  const { s } = useApp()
+  const abiertos = (s.pedidos || []).filter((p) => p.estado === 'pedido')
+  if (!abiertos.length) return null
+  const mios = abiertos.filter((p) => p.chat === chat)
+  const otros = Object.entries(abiertos.filter((p) => p.chat !== chat).reduce((a, p) => ({ ...a, [p.chat]: [...(a[p.chat] || []), p] }), {}))
+  return (
+    <div className="pedidos-abiertos" role="status">
+      {mios.length > 0 && <p><Icon n="alert" s={16} /><span><b>Oficina técnica te pidió {mios.length === 1 ? 'un documento' : `${mios.length} documentos`}:</b> {mios.map((p) => minus(p.documento)).join(', ')}. Responde con el botón en el mensaje de Rito.</span></p>}
+      {otros.map(([k, ps]) => <p key={k}><span>Rito le pidió {ps.length === 1 ? 'un documento' : `${ps.length} documentos`} a <b>{ps[0].capataz}</b>.</span><button className="link" onClick={() => onVer(k)}>Ver su chat</button></p>)}
+    </div>
+  )
+}
+
+// El teléfono recuerda qué capataz lo usa y avisa (notificación en la APK) cuando Rito le pide documentos
+const CLAVE_CAPATAZ = 'rito-capataz'
+function useCapatazElegido(s) {
+  const [key, setKey] = useState(() => { try { return localStorage.getItem(CLAVE_CAPATAZ) || 'C1-D' } catch { return 'C1-D' } })
+  const valido = s.cuadrillas.some((c) => c.turnos.some((t) => `${c.id}-${t.id}` === key)) ? key : 'C1-D'
+  useEffect(() => { try { localStorage.setItem(CLAVE_CAPATAZ, valido) } catch { /* sin almacenamiento */ } }, [valido])
+  return [valido, setKey]
+}
+function useAvisosCapataz(key, setKey) {
+  const actual = useRef(key)
+  actual.current = key
+  useEffect(() => { prepararAvisos((chat) => chat && setKey(chat)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const f = (e) => {
+      for (const p of e.detail?.pedido || []) {
+        const mio = p.chat === actual.current
+        avisarCapataz({ chat: p.chat, titulo: mio ? 'Rito: oficina técnica te pidió documentos' : `Rito: pedido de documentos para ${p.capataz}`,
+          cuerpo: p.documentos.length ? p.documentos.join(', ') : 'Documentos para cerrar tus tareas' })
+      }
+    }
+    window.addEventListener('edp-vivo', f)
+    return () => window.removeEventListener('edp-vivo', f)
+  }, [])
 }
 
 function RitoCard({ chat, tu }) {
@@ -416,6 +511,19 @@ function Phone({ c, tu, chat, draft, setDraft }) {
     setDraft(''); setFiles([])
     runAgent('El agente de terreno está revisando tu reporte', '/api/evidencia', fd)
   }
+  // Respuesta a un pedido de documentos: la foto o el PDF viaja con la tarea a la que corresponde
+  const mandarDocumento = (d) => (e) => {
+    const fs = [...(e.target.files || [])]
+    e.target.value = ''
+    if (!fs.length) return
+    const fd = new FormData()
+    fd.append('cuadrilla', c.id); fd.append('turno', tu.id); fd.append('pedido', d.step_id)
+    fd.append('texto', `Te mando el ${minus(d.documento)} de ${d.nombre}`)
+    fs.forEach((f) => fd.append(tipoDe(f) === 'foto' ? 'fotos' : 'adjuntos', f))
+    runAgent('Rito está revisando el documento', '/api/evidencia', fd)
+  }
+  const abiertos = new Set((s.pedidos || []).filter((p) => p.estado === 'pedido').map((p) => p.step_id))
+  const [borrador, setBorrador] = useState(null)
   const elegir = (ev, step_id) => run(() => post('/api/evidencia/elegir', { ev, step_id }))
   const alternativa = (ev, step_id) => run(() => post('/api/cnc/alternativa', { ev, step_id }))
   const last = chat[chat.length - 1]
@@ -438,6 +546,15 @@ function Phone({ c, tu, chat, draft, setDraft }) {
             {m.alternativas?.length > 0 && <div className="opts">{m.alternativas.map((a) => (
               <button key={a.step_id} onClick={() => alternativa(m.ev, a.step_id)}><b>{a.nombre}</b><small>{a.motivo}</small></button>))}</div>}
             {m.botones && <div className="opts">{m.botones.map((b) => <button key={b.step_id} onClick={() => elegir(m.ev, b.step_id)}><b>{b.texto}</b></button>)}</div>}
+            {m.pedidos?.length > 0 && <div className="pedido-docs">{m.pedidos.map((d) => abiertos.has(d.step_id) ? (
+              <div key={d.step_id} className="pedido-doc">
+                <b>{d.documento}</b><small>{d.nombre}</small>
+                <div className="pedido-acc">
+                  <label className={'btn sm primary' + (busy ? ' off' : '')}><Icon n="camera" s={16} /> Mandar foto o PDF
+                    <input type="file" className="sr-only" accept="image/*,application/pdf,.pdf" disabled={busy} aria-label={`Mandar ${d.documento} de ${d.nombre}`} onChange={mandarDocumento(d)} /></label>
+                  <button className="btn sm" onClick={() => setBorrador(d)}><Icon n="pdf" s={16} /> Ver borrador</button>
+                </div>
+              </div>) : <div key={d.step_id} className="pedido-doc ok"><Icon n="check" s={16} /><span><b>{d.documento}</b><small>Recibido</small></span></div>)}</div>}
             <small className="time">{m.hora}{m.estado ? ` · ${m.estado}` : ''}{m.de === 'agente' && m.resultado ? <> · <Meta meta={m.meta} /></> : null}</small>
           </div>
           </div>
@@ -450,6 +567,7 @@ function Phone({ c, tu, chat, draft, setDraft }) {
       <div className="quick">{RAPIDAS.map(([l, t]) => <button key={l} disabled={cerrandoVoz} onClick={() => (t.endsWith('?') ? send(t) : setDraft(t))}>{l}</button>)}</div>
       <PorEnviar files={files} setFiles={setFiles} />
       {voz.error && <p className="voz-error" role="alert">{voz.error}</p>}
+      {borrador && <BorradorDoc d={borrador} onClose={() => setBorrador(null)} />}
       <span className="sr-only" role="status">{cerrandoVoz ? 'Transcribiendo tu nota de voz' : ''}</span>
       <div className="composer">
         {voz.grabando ? <>
@@ -497,7 +615,17 @@ function ValidacionEdp() {
   const { s, run, runAgent } = useApp()
   const v = s.validacion, r = v.resumen
   const porPedir = v.lineas.flatMap((l) => l.documentos).filter((d) => !d.pedido).length
-  const recibidos = s.pedidos.filter((p) => p.estado === 'recibido')
+  const recibidos = s.pedidos.filter((p) => p.estado === 'recibido' || p.estado === 'encontrado')
+  const abiertos = s.pedidos.filter((p) => p.estado === 'pedido')
+  const [aviso, setAviso] = useState('')
+  const pedir = async (step_id) => {
+    const x = await run(() => post('/api/edp/pedir-respaldo', { step_id }))
+    if (x?.a?.length) setAviso(`Rito le escribió a ${x.a[0].capataz} por su chat y le llegó un aviso al teléfono.`)
+  }
+  const seguir = async () => {
+    const x = await run(() => post('/api/edp/seguimiento', { forzar: true }))
+    setAviso(x?.hechos?.length ? x.hechos.join('. ') + '.' : 'Nada que recordar por ahora.')
+  }
   const faltanMandante = v.cumplimiento.filter((d) => d.estado !== 'ok').length
   const faltan = r.documentos_faltantes + faltanMandante
   const cargar = (destino) => (e) => {
@@ -513,9 +641,11 @@ function ValidacionEdp() {
     <section className="card val-edp" aria-labelledby="val-edp-h">
       <div className="card-h">
         <h3 id="val-edp-h">Validación del EDP N° {s.edp.numero}</h3>
-        {porPedir > 0 && <button className="btn primary" onClick={() => run(() => post('/api/edp/pedir-todos'))}>Pedir {porPedir} {porPedir === 1 ? 'documento' : 'documentos'} a las cuadrillas</button>}
+        {porPedir > 0 && <button className="btn primary" onClick={() => runAgent('Rito está consiguiendo los documentos', '/api/edp/conseguir-documentos')}><Icon n="spark" s={16} /> Conseguir {porPedir} {porPedir === 1 ? 'documento' : 'documentos'} con Rito</button>}
+        {porPedir === 0 && abiertos.length > 0 && <button className="btn" onClick={seguir} title="Rito recuerda al capataz y, si ya le recordó, se lo pide al otro turno">Hacer seguimiento ahora</button>}
       </div>
       <p className="muted">El código revisa cada partida antes de firmar: valores, respaldo en terreno y documentos que exige la BMP. Se actualiza en vivo con lo que mandan los capataces.</p>
+      {aviso && <p className="val-aviso" role="status"><Icon n="check" s={16} /><span>{aviso}</span><button className="link" onClick={() => setAviso('')}>Cerrar</button></p>}
       <EstadoEmision />
       <div className="val-res">
         <div className="lista"><b>{r.listas}</b><span>partidas listas</span><small>{mm(r.monto_listo)}</small></div>
@@ -536,8 +666,8 @@ function ValidacionEdp() {
             {l.documentos.length > 0 && <ul className="val-docs">{l.documentos.map((d) => (
               <li key={d.step}>
                 <span><b>{d.documento}</b><small>{d.nombre}</small></span>
-                {d.pedido ? <span className="tag observada">Pedido a terreno · {d.pedido.hora}</span>
-                  : <button className="btn sm" aria-label={`Pedir al capataz: ${d.documento} de ${d.nombre}`} onClick={() => run(() => post('/api/edp/pedir-respaldo', { step_id: d.step }))}>Pedir al capataz</button>}
+                {d.pedido ? <span className="tag observada">{d.pedido.escalado ? `Escalado · también a ${d.pedido.otro || 'oficina técnica'}` : d.pedido.recordatorios ? `Recordado a ${d.pedido.capataz} · ${d.pedido.recordado}` : `Pedido a ${d.pedido.capataz || 'terreno'} · ${d.pedido.hora}`}</span>
+                  : <button className="btn sm" aria-label={`Pedir al capataz: ${d.documento} de ${d.nombre}`} onClick={() => pedir(d.step)}>Pedir al capataz</button>}
                 <Cargar destino={{ step_id: d.step }} documento={`${d.documento} de ${d.nombre}`} onCargar={cargar} />
               </li>))}</ul>}
           </details>
@@ -554,7 +684,7 @@ function ValidacionEdp() {
       {(v.documentos.length > 0 || recibidos.length > 0) && <>
         <h4>Documentos recibidos</h4>
         <ul className="val-ctl">
-          {recibidos.map((p) => <li key={'p' + p.id} className="ok"><Icon n="check" s={16} /><span><b>{p.documento}</b><small>{s.steps.find((x) => x.id === p.step_id)?.nombre} · recibido {p.recibido}</small></span></li>)}
+          {recibidos.map((p) => <li key={'p' + p.id} className="ok"><Icon n="check" s={16} /><span><b>{p.documento}</b><small>{s.steps.find((x) => x.id === p.step_id)?.nombre} · {p.estado === 'encontrado' ? `Rito lo encontró en una ${p.fuente}` : `recibido ${p.recibido}${p.capataz ? ` de ${p.capataz}` : ''}`}</small></span></li>)}
           {v.documentos.filter((d) => !d.aceptado).map((d) => <li key={'d' + d.id} className="obs"><Icon n="alert" s={16} /><span><b>{d.para}</b><small>{d.archivo} · {d.hora} · {d.observacion}</small></span></li>)}
         </ul>
       </>}
@@ -563,9 +693,17 @@ function ValidacionEdp() {
 }
 
 function Oficina() {
-  const { s, run, runAgent, setRol } = useApp()
+  const { s, run, runAgent, setRol, load } = useApp()
   const e = s.edp, t = e.totales, a = s.analisis_edp
   const step = (id) => s.steps.find((x) => x.id === id)
+  // Mientras haya pedidos sin respuesta, Rito hace seguimiento solo: recuerda y después escala
+  const enEspera = s.pedidos.some((p) => p.estado === 'pedido' && !p.escalado)
+  useEffect(() => {
+    if (!enEspera) return
+    const id = setInterval(() => post('/api/edp/seguimiento').then(load).catch(() => {}), 30000)
+    return () => clearInterval(id)
+  }, [enEspera]) // eslint-disable-line react-hooks/exhaustive-deps
+  const escalados = s.pedidos.filter((p) => p.escalado && p.estado === 'pedido')
   const [abrir, setAbrir] = useState(false)
   return (
     <div className="ot">
@@ -576,6 +714,14 @@ function Oficina() {
         </div>
 
         <ValidacionEdp />
+
+        {escalados.map((p) => (
+          <div key={'e' + p.id} className="item alta">
+            <div className="item-k alerta">Documento sin respuesta</div>
+            <div className="item-b"><b>{p.documento}: {step(p.step_id)?.nombre}</b>
+              <p className="muted">Rito se lo pidió a {p.capataz} a las {p.hora} y le recordó a las {p.recordado}{p.otro ? `; después se lo pidió también a ${p.otro}` : ''}. Llama al supervisor o carga el documento en la validación del EDP.</p></div>
+          </div>
+        ))}
 
         {s.pendientes.map((ev) => (
           <div key={ev.id} className="item">
@@ -717,7 +863,7 @@ function DescargaEdp({ primary, compacto }) {
 }
 
 function EstadoEmision() {
-  const { s } = useApp()
+  const { s, runAgent } = useApp()
   const v = s.validacion, r = v.resumen
   const docsOk = r.documentos_faltantes === 0 && v.cumplimiento.every((d) => d.estado === 'ok')
   if (r.emitible)
@@ -737,9 +883,17 @@ function EstadoEmision() {
           <ul>{r.avance_faltante.map((a) => <li key={a.step}>{a.nombre.split(', ')[0]} ({a.partida}): va en {pct(a.avance)}</li>)}</ul>
           <span>{docsOk ? 'La documentación está completa. ' : ''}Apenas el capataz reporte el avance con Rito, el EDP se libera.</span>
         </div>
+      ) : r.documentos_faltantes > 0 ? (
+        <div>
+          <b>Faltan documentos para emitir el EDP.</b>
+          <ul>{v.lineas.flatMap((l) => l.documentos).map((d) => <li key={d.step}>{d.documento} de {d.nombre}{d.pedido ? ` (pedido a ${d.pedido.capataz || 'terreno'})` : ''}</li>)}</ul>
+          <span>El avance físico está completo. Rito los busca en lo que ya llegó y pide el resto al capataz del turno, con un borrador listo para firmar.</span>
+        </div>
       ) : (
         <div><b>El EDP aún no se puede emitir.</b><ul>{r.motivos.slice(0, 3).map((x) => <li key={x}>{x}</li>)}</ul></div>
       )}
+      {r.documentos_faltantes > 0 && v.lineas.some((l) => l.documentos.some((d) => !d.pedido)) &&
+        <button className="btn primary" onClick={() => runAgent('Rito está consiguiendo los documentos', '/api/edp/conseguir-documentos')}><Icon n="spark" s={16} /> Conseguir con Rito</button>}
     </div>
   )
 }
@@ -800,7 +954,7 @@ function Mandante() {
               <small className="muted">Acumulado {num(l.acumulado)} de {num(l.contratado)} {l.unidad} ({pct(l.pct_acumulado)}) · {l.respaldos.length} {l.respaldos.length === 1 ? 'tarea respaldada' : 'tareas respaldadas'}</small>
               {l.respaldos.some((r) => r.imagenes?.length) && <div className="thumbs">{l.respaldos.flatMap((r) => r.imagenes || []).slice(0, 4).map((f, i) => (
                 <button key={i} className="thumb" title={`${fecha(f.fecha)} ${f.hora || ''} · ${f.texto || ''}`} onClick={() => verFoto(f.url, `${fecha(f.fecha)} ${f.hora || ''} · ${f.texto || ''}`)}><img src={f.url} alt="Foto de respaldo" /></button>))}</div>}
-              {l.faltantes.length > 0 && <span className="tag warn">Falta {l.faltantes.map((f) => f.documento.toLowerCase()).join(', ')}</span>}
+              {l.faltantes.length > 0 && <span className="tag warn">Falta {l.faltantes.map((f) => minus(f.documento)).join(', ')}</span>}
               {l.revision.comentario && <p className="comment">“{l.revision.comentario}”</p>}
             </div>
             <div className="line-b">

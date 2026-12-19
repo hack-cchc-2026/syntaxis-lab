@@ -60,6 +60,15 @@ La semilla trae toda la documentación completa; lo único que frena el EDP es e
 
 El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
 
+### Demo 2: faltan documentos
+
+En la barra lateral, **Escenario de la demo** cambia a "Demo 2: faltan documentos" (o abre la web con `?demo=documentos`). Ahí todo el avance físico está completo y faltan tres documentos que exige la BMP. Rito trata de conseguirlos solo:
+
+1. Oficina técnica: "Conseguir con Rito". Rito busca primero en lo que ya llegó (encuentra el protocolo de torque en una foto del chat de un capataz y lo deja anotado) y pide el resto al capataz del turno en curso (día de 08:00 a 20:00, noche el resto), con un borrador prellenado para firmar.
+2. Capataz: le llega un aviso al teléfono (en la APK pide permiso de notificaciones la primera vez). En el mensaje de Rito toca "Mandar foto o PDF"; Rito revisa que sea el documento pedido y que esté firmado, y cierra el pedido. Si el teléfono tiene elegido a otro capataz, un aviso arriba dice a quién se le pidió y "Ver su chat" lo abre.
+3. Si nadie responde, Rito recuerda a los 2 minutos y a los 4 escala: se lo pide también al capataz del otro turno y lo deja en la bandeja de oficina técnica ("Hacer seguimiento ahora" lo adelanta).
+4. Con el último documento, la validación pasa a "EDP listo para emitir" y se descarga la carpeta .zip.
+
 ## Publicar en Vercel (web instalable)
 
 El repositorio trae `vercel.json`: compila `frontend/` y publica `api/llm.js` y `api/settings.js` como funciones (el mismo puente a Claude del backend Python, sin estado).
