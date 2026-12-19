@@ -5,10 +5,12 @@ import {
   CircleCheck,
   FileDown,
   ImageOff,
+  FilePen,
   ListChecks,
   LoaderCircle,
   RefreshCw,
   Send,
+  Undo2,
 } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react'
 
@@ -63,6 +65,7 @@ interface Linea {
   requiere_revision: boolean
   motivo_revision: string | null
   decision_mandante: string
+  comentario_mandante: string | null
 }
 
 interface EdpResumen {
@@ -98,7 +101,25 @@ const ESTADO_EDP: Record<string, string> = {
   en_revision: 'En revisión',
   enviado: 'Enviado al mandante',
   aprobado: 'Aprobado',
-  observado: 'Observado',
+  observado: 'Observado por el mandante',
+}
+
+// Decisión del mandante por partida (add-edp-review 3.3, RF-EDP-06).
+const DECISION_MANDANTE: Record<string, string> = {
+  pendiente: 'Sin decisión',
+  aprobada: 'Aprobada',
+  observada: 'Observada',
+  respaldo: 'Respaldo pedido',
+  rechazada: 'Rechazada',
+}
+const OBJETADAS = ['observada', 'respaldo', 'rechazada']
+// Así llega al avance el comentario del mandante cuando OT crea la revisión (armado.COMENTARIO_MANDANTE).
+const COMENTARIO_MANDANTE = 'Mandante: '
+const ACCION_MANDANTE: Record<string, string> = {
+  aprobada: 'Aprobar',
+  observada: 'Observar',
+  respaldo: 'Pedir respaldo',
+  rechazada: 'Rechazar',
 }
 
 const ESTADO_AVANCE: Record<string, string> = {
@@ -128,6 +149,8 @@ function pct(fraccion: string | number | null | undefined): string {
 export function PantallaEdp({ me, proyectoId }: { me: Me; proyectoId: number }) {
   const lista = useDatos<EdpDelProyecto[]>(`/proyectos/${proyectoId}/edp`)
   const [elegido, setElegido] = useState<number | null>(null)
+  // Al crear una revisión se pasa al EDP nuevo; su aviso de éxito viaja con el cambio.
+  const [avisoNuevo, setAvisoNuevo] = useState<string | null>(null)
   const idSelector = useId()
 
   if (lista.error) return <Aviso>{mensajeDeError(lista.error)}</Aviso>
@@ -160,7 +183,10 @@ export function PantallaEdp({ me, proyectoId }: { me: Me; proyectoId: number }) 
           <select
             id={idSelector}
             value={actual.id}
-            onChange={(e) => setElegido(Number(e.target.value))}
+            onChange={(e) => {
+              setElegido(Number(e.target.value))
+              setAvisoNuevo(null)
+            }}
             className={entrada}
           >
             {lista.datos.map((e) => (
@@ -173,19 +199,47 @@ export function PantallaEdp({ me, proyectoId }: { me: Me; proyectoId: number }) 
           </select>
         </div>
       </header>
-      <DetalleEdp key={actual.id} me={me} edpId={actual.id} onCambio={lista.recargar} />
+      <DetalleEdp
+        key={actual.id}
+        me={me}
+        edpId={actual.id}
+        avisoInicial={actual.id === elegido ? avisoNuevo : null}
+        revisionPosterior={lista.datos.some(
+          (e) => e.contrato_id === actual.contrato_id && e.numero === actual.numero && e.revision > actual.revision,
+        )}
+        onCambio={(otroId, texto) => {
+          if (otroId) {
+            setElegido(otroId)
+            setAvisoNuevo(texto ?? null)
+          }
+          lista.recargar()
+        }}
+      />
     </section>
   )
 }
 
-type Ocupado = 'lote' | 'armar' | 'enviar' | 'decidir' | 'pdf' | null
+type Ocupado = 'lote' | 'armar' | 'enviar' | 'decidir' | 'pdf' | 'aprobar' | 'devolver' | 'revision' | null
+type Confirmacion = 'enviar' | 'aprobar' | 'devolver' | null
 type ErrorDecision = { campo: string | null; mensaje: string }
 
 function Girando({ activo, children }: { activo: boolean; children: ReactNode }) {
   return activo ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> : children
 }
 
-function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: () => void }) {
+function DetalleEdp({
+  me,
+  edpId,
+  avisoInicial,
+  revisionPosterior,
+  onCambio,
+}: {
+  me: Me
+  edpId: number
+  avisoInicial: string | null
+  revisionPosterior: boolean
+  onCambio: (otroId?: number, texto?: string) => void
+}) {
   const cargado = useDatos<Edp>(`/edp/${edpId}`)
   // Tras una decisión la API devuelve el EDP vuelto a armar; ese reemplaza al cargado.
   const [actualizado, setEdp] = useState<Edp | null>(null)
@@ -195,15 +249,19 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
   const [aviso, setAviso] = useState<{
     tipo: 'exito' | 'error'
     texto: string
-  } | null>(null)
+  } | null>(avisoInicial ? { tipo: 'exito', texto: avisoInicial } : null)
   const [ocupado, setOcupado] = useState<Ocupado>(null)
-  const [confirmarEnvio, setConfirmarEnvio] = useState(false)
+  const [confirmar, setConfirmar] = useState<Confirmacion>(null)
 
   // Lo interno de oficina técnica (bandeja, confianza del agente, comentarios) no lo ve el mandante.
   const interno = puede(me, 'revision_edp', 'ver')
   const enRevision = edp?.estado === 'en_revision'
   const puedeRevisar = puede(me, 'revision_edp', 'editar') && enRevision
   const puedeEnviar = puede(me, 'revision_edp', 'aprobar') && enRevision
+  // Solo el mandante decide sobre el EDP enviado; gerencia también aprueba en `edp`, pero es interna.
+  const decideMandante = !interno && puede(me, 'edp', 'aprobar') && edp?.estado === 'enviado'
+  const puedeCorregir = puede(me, 'revision_edp', 'editar') && edp?.estado === 'observado' && !revisionPosterior
+  const objetadas = edp?.lineas.filter((l) => OBJETADAS.includes(l.decision_mandante)) ?? []
   const porRevisar = useMemo(() => edp?.lineas.filter((l) => l.requiere_revision) ?? [], [edp])
   const enLote = useMemo(
     () =>
@@ -229,7 +287,8 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
       const nuevo = await llamada()
       setEdp(nuevo)
       setAviso({ tipo: 'exito', texto })
-      onCambio()
+      if (nuevo.id === edpId) onCambio()
+      else onCambio(nuevo.id, texto)
       return null
     } catch (error) {
       return error
@@ -245,8 +304,9 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
 
   async function decidir(cuerpo: Cuerpo, texto: string): Promise<ErrorDecision | null> {
     if (!linea) return null
+    const ruta = decideMandante ? 'mandante' : 'decision'
     const error = await accion('decidir', texto, () =>
-      api<Edp>('POST', `/edp/${edp!.id}/lineas/${linea.id}/decision`, cuerpo),
+      api<Edp>('POST', `/edp/${edp!.id}/lineas/${linea.id}/${ruta}`, cuerpo),
     )
     if (!error) {
       setAbierta(null)
@@ -326,12 +386,67 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
         </Girando>
         {ocupado === 'pdf' ? 'Preparando PDF…' : enRevision ? 'Descargar borrador en PDF' : 'Descargar PDF'}
       </button>
+      {puedeCorregir && (
+        <button
+          type="button"
+          disabled={ocupado !== null}
+          onClick={() =>
+            enPagina(
+              'revision',
+              `Revisión creada. Las partidas observadas por el mandante volvieron a la bandeja.`,
+              () => api<Edp>('POST', `/edp/${edp.id}/revision`),
+            )
+          }
+          className={`${botonPrimario} sm:ml-auto`}
+        >
+          <Girando activo={ocupado === 'revision'}>
+            <FilePen aria-hidden className="size-4" />
+          </Girando>
+          {ocupado === 'revision' ? 'Creando revisión…' : 'Crear revisión'}
+        </button>
+      )}
+      {decideMandante && (
+        <div className="flex flex-col gap-1 sm:ml-auto sm:items-end">
+          {objetadas.length > 0 ? (
+            <button
+              type="button"
+              disabled={ocupado !== null}
+              onClick={() => setConfirmar('devolver')}
+              className={botonPrimario}
+            >
+              <Girando activo={ocupado === 'devolver'}>
+                <Undo2 aria-hidden className="size-4" />
+              </Girando>
+              {ocupado === 'devolver' ? 'Devolviendo…' : 'Devolver con observaciones'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={ocupado !== null}
+              onClick={() => setConfirmar('aprobar')}
+              className={botonPrimario}
+            >
+              <Girando activo={ocupado === 'aprobar'}>
+                <CircleCheck aria-hidden className="size-4" />
+              </Girando>
+              {ocupado === 'aprobar' ? 'Aprobando…' : `Aprobar EDP ${edp.numero}`}
+            </button>
+          )}
+          {objetadas.length > 0 && (
+            <p className="text-sm text-ink-3">
+              {objetadas.length === 1
+                ? '1 partida con observaciones. Para aprobar el EDP, cambia esa decisión a Aprobar.'
+                : `${objetadas.length} partidas con observaciones. Para aprobar el EDP, cambia esas decisiones a Aprobar.`}
+            </p>
+          )}
+        </div>
+      )}
       {puedeEnviar && (
         <div className="flex flex-col gap-1 sm:ml-auto sm:items-end">
           <button
             type="button"
             disabled={ocupado !== null || porRevisar.length > 0}
-            onClick={() => setConfirmarEnvio(true)}
+            onClick={() => setConfirmar('enviar')}
             className={botonPrimario}
           >
             <Girando activo={ocupado === 'enviar'}>
@@ -357,6 +472,25 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
       </Resumen>
 
       {aviso && <Aviso tipo={aviso.tipo}>{aviso.texto}</Aviso>}
+      {!aviso && decideMandante && (
+        <Aviso tipo="info">
+          Abre cada partida para aprobarla, observarla, pedir respaldo o rechazarla. Salvo al aprobar, deja un
+          comentario. Al final, aprueba el EDP o devuélvelo con tus observaciones.
+        </Aviso>
+      )}
+      {!aviso && edp.estado === 'observado' && (
+        <Aviso tipo="info">
+          {!interno
+            ? 'Devolviste este EDP con observaciones. Oficina técnica prepara una revisión; la verás aquí cuando te la envíe.'
+            : revisionPosterior
+              ? 'El mandante devolvió este EDP y ya tiene una revisión. Elígela en el selector de EDP.'
+              : `El mandante devolvió este EDP con ${objetadas.length === 1 ? '1 partida observada' : `${objetadas.length} partidas observadas`}. ${
+                  puedeCorregir
+                    ? 'Crea una revisión: esas partidas vuelven a la bandeja con su comentario.'
+                    : 'Oficina técnica debe crear una revisión.'
+                }`}
+        </Aviso>
+      )}
 
       {interno && (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Partidas a mostrar">
@@ -382,7 +516,15 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
       {puedeRevisar && porRevisar.length === 0 && (
         <Aviso tipo="exito">No quedan partidas por revisar. El EDP está listo para enviar.</Aviso>
       )}
-      {filas.length > 0 && <TablaLineas lineas={filas} moneda={edp.moneda} interno={interno} onAbrir={setAbierta} />}
+      {filas.length > 0 && (
+        <TablaLineas
+          lineas={filas}
+          moneda={edp.moneda}
+          interno={interno}
+          conMandante={edp.estado !== 'en_revision'}
+          onAbrir={setAbierta}
+        />
+      )}
 
       {linea && (
         <PanelLinea
@@ -390,12 +532,44 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
           moneda={edp.moneda}
           editable={puedeRevisar}
           interno={interno}
+          mandante={decideMandante}
+          conMandante={edp.estado !== 'en_revision'}
           ocupado={ocupado === 'decidir'}
           onCerrar={() => setAbierta(null)}
           onDecidir={decidir}
         />
       )}
-      {confirmarEnvio && (
+      {confirmar === 'aprobar' && (
+        <Confirmar
+          titulo={`Aprobar EDP ${edp.numero}`}
+          mensaje={`Las partidas sin decisión se aprobarán y el EDP ${edp.numero} por ${formatoMonto(edp.neto, edp.moneda)} quedará aprobado para pago. No podrás cambiarlo después.`}
+          textoConfirmar={`Aprobar EDP ${edp.numero}`}
+          textoOcupado="Aprobando…"
+          ocupado={ocupado === 'aprobar'}
+          onCancelar={() => setConfirmar(null)}
+          onConfirmar={async () => {
+            await enPagina('aprobar', `EDP ${edp.numero} aprobado.`, () => api<Edp>('POST', `/edp/${edp.id}/aprobar`))
+            setConfirmar(null)
+          }}
+        />
+      )}
+      {confirmar === 'devolver' && (
+        <Confirmar
+          titulo={`Devolver EDP ${edp.numero}`}
+          mensaje={`Oficina técnica recibirá tus observaciones en ${objetadas.map((l) => l.codigo).join(', ')} y preparará una revisión.`}
+          textoConfirmar="Devolver con observaciones"
+          textoOcupado="Devolviendo…"
+          ocupado={ocupado === 'devolver'}
+          onCancelar={() => setConfirmar(null)}
+          onConfirmar={async () => {
+            await enPagina('devolver', `EDP ${edp.numero} devuelto a oficina técnica con tus observaciones.`, () =>
+              api<Edp>('POST', `/edp/${edp.id}/devolver`),
+            )
+            setConfirmar(null)
+          }}
+        />
+      )}
+      {confirmar === 'enviar' && (
         <Confirmar
           titulo={`Enviar EDP ${edp.numero} al mandante`}
           mensaje={`${
@@ -406,12 +580,12 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
           textoConfirmar={`Enviar EDP ${edp.numero}`}
           textoOcupado="Enviando…"
           ocupado={ocupado === 'enviar'}
-          onCancelar={() => setConfirmarEnvio(false)}
+          onCancelar={() => setConfirmar(null)}
           onConfirmar={async () => {
             await enPagina('enviar', `EDP ${edp.numero} enviado al mandante. Ya no se puede modificar.`, () =>
               api<Edp>('POST', `/edp/${edp.id}/enviar`),
             )
-            setConfirmarEnvio(false)
+            setConfirmar(null)
           }}
         />
       )}
@@ -487,11 +661,13 @@ function TablaLineas({
   lineas,
   moneda,
   interno,
+  conMandante,
   onAbrir,
 }: {
   lineas: Linea[]
   moneda: string
   interno: boolean
+  conMandante: boolean
   onAbrir: (partidaId: number) => void
 }) {
   const total = lineas.reduce((s, l) => s + l.monto_periodo, 0)
@@ -514,6 +690,11 @@ function TablaLineas({
             <th scope="col" className="border-b border-line-strong px-3 py-2 text-right font-semibold">
               Monto del período
             </th>
+            {conMandante && (
+              <th scope="col" className="border-b border-line-strong px-3 py-2 font-semibold">
+                {interno ? 'Mandante' : 'Tu decisión'}
+              </th>
+            )}
             {interno && (
               <th scope="col" className="border-b border-line-strong px-3 py-2 font-semibold">
                 Revisión
@@ -525,7 +706,11 @@ function TablaLineas({
           {lineas.map((l) => (
             <tr key={l.partida_id} className="border-b border-line-soft align-top last:border-b-0 hover:bg-canvas">
               <td className="px-3 py-2">
-                <button type="button" onClick={() => onAbrir(l.partida_id)} className={`rounded-sm text-left ${foco}`}>
+                <button
+                  type="button"
+                  onClick={() => onAbrir(l.partida_id)}
+                  className={`inline-block min-h-11 rounded-sm text-left sm:min-h-0 ${foco}`}
+                >
                   <span className="font-mono text-primary underline-offset-2 hover:underline">{l.codigo}</span>{' '}
                   <span className="text-ink">{l.descripcion}</span>
                 </button>
@@ -535,6 +720,11 @@ function TablaLineas({
               </td>
               <td className={numero}>{formatoPorcentaje(l.pct_acumulado)}</td>
               <td className={numero}>{formatoMonto(l.monto_periodo, moneda)}</td>
+              {conMandante && (
+                <td className="px-3 py-2">
+                  <ChipDecision decision={l.decision_mandante} />
+                </td>
+              )}
               {interno && (
                 <td className="px-3 py-2">
                   {l.requiere_revision ? (
@@ -559,6 +749,7 @@ function TablaLineas({
               Total de las partidas mostradas
             </th>
             <td className={numero}>{formatoMonto(total, moneda)}</td>
+            {conMandante && <td />}
             {interno && <td />}
           </tr>
         </tfoot>
@@ -567,7 +758,7 @@ function TablaLineas({
   )
 }
 
-type Cuerpo = { accion: string; porcentaje?: number; comentario?: string }
+type Cuerpo = { accion?: string; decision?: string; porcentaje?: number; comentario?: string }
 type Decision = 'validar_parcial' | 'pedir_respaldo' | 'observar'
 
 function PanelLinea({
@@ -575,6 +766,8 @@ function PanelLinea({
   moneda,
   editable,
   interno,
+  mandante,
+  conMandante,
   ocupado,
   onCerrar,
   onDecidir,
@@ -583,6 +776,8 @@ function PanelLinea({
   moneda: string
   editable: boolean
   interno: boolean
+  mandante: boolean
+  conMandante: boolean
   ocupado: boolean
   onCerrar: () => void
   onDecidir: (cuerpo: Cuerpo, texto: string) => Promise<ErrorDecision | null>
@@ -594,6 +789,11 @@ function PanelLinea({
   const [comentario, setComentario] = useState('')
   const [error, setError] = useState<ErrorDecision | null>(null)
   const [guardando, setGuardando] = useState<'validar' | 'otra' | null>(null)
+  // Decisión del mandante: el botón del pie dice la acción elegida, para no aprobar sin verla.
+  const [eleccion, setEleccion] = useState(
+    linea.decision_mandante === 'pendiente' ? 'aprobada' : linea.decision_mandante,
+  )
+  const [nota, setNota] = useState(linea.comentario_mandante ?? '')
   const idDecision = useId()
   const idFormulario = useId()
 
@@ -626,6 +826,46 @@ function PanelLinea({
   const errorDe = (campo: string) => (error?.campo === campo ? error.mensaje : undefined)
   const errorGeneral = error && error.campo !== 'porcentaje' && error.campo !== 'comentario' ? error.mensaje : null
 
+  if (mandante) {
+    const guardar = () =>
+      void decidir(
+        { decision: eleccion, comentario: nota.trim() || undefined },
+        eleccion === 'aprobada'
+          ? `Partida ${linea.codigo} aprobada.`
+          : `Partida ${linea.codigo} ${DECISION_MANDANTE[eleccion].toLowerCase()}. Al terminar, devuelve el EDP con tus observaciones.`,
+        'otra',
+      )
+    return (
+      <PanelLateral
+        titulo={`${linea.codigo} · ${linea.descripcion}`}
+        onCerrar={onCerrar}
+        pie={
+          <button type="submit" form={idFormulario} disabled={ocupado} className={botonPrimario}>
+            <Girando activo={guardando === 'otra'}>
+              <Check aria-hidden className="size-4" />
+            </Girando>
+            {guardando === 'otra' ? 'Guardando…' : `${ACCION_MANDANTE[eleccion]} ${linea.codigo}`}
+          </button>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Cifras linea={linea} moneda={moneda} />
+          <DecisionDelMandante
+            idFormulario={idFormulario}
+            linea={linea}
+            decision={eleccion}
+            comentario={nota}
+            error={error}
+            onDecision={setEleccion}
+            onComentario={setNota}
+            onGuardar={guardar}
+          />
+          <DetalleSubEtapas linea={linea} interno={false} />
+        </div>
+      </PanelLateral>
+    )
+  }
+
   const pie = decide && (
     <>
       <button
@@ -649,93 +889,10 @@ function PanelLinea({
   return (
     <PanelLateral titulo={`${linea.codigo} · ${linea.descripcion}`} onCerrar={onCerrar} pie={pie || undefined}>
       <div className="flex flex-col gap-4">
-        <dl className="grid grid-cols-2 gap-3 font-condensed tabular-nums">
-          <div>
-            <dt className="font-sans text-sm text-ink-3">Período</dt>
-            <dd>
-              {cantidad.format(linea.cantidad_periodo)} {linea.unidad}
-            </dd>
-          </div>
-          <div>
-            <dt className="font-sans text-sm text-ink-3">Monto del período</dt>
-            <dd>{formatoMonto(linea.monto_periodo, moneda)}</dd>
-          </div>
-          <div>
-            <dt className="font-sans text-sm text-ink-3">Acumulado</dt>
-            <dd>
-              {cantidad.format(linea.cantidad_acumulada)} de {cantidad.format(linea.cantidad_contrato)} {linea.unidad}
-            </dd>
-          </div>
-          <div>
-            <dt className="font-sans text-sm text-ink-3">Precio unitario</dt>
-            <dd>{formatoMonto(linea.precio_unitario, moneda)}</dd>
-          </div>
-        </dl>
+        <Cifras linea={linea} moneda={moneda} />
         {interno && linea.motivo_revision && <Aviso tipo="info">{linea.motivo_revision}</Aviso>}
-
-        <h3 className="font-condensed text-lg font-semibold">De dónde sale el monto</h3>
-        <ul className="flex flex-col gap-3">
-          {linea.detalle.map((d) => (
-            <li key={`${d.iwp}-${d.sub_etapa}`} className="rounded-md border border-line p-3">
-              <p className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-sm">{d.iwp}</span>
-                <span className="font-medium">{d.nombre}</span>
-                {interno && d.estado && (
-                  <Chip tono={PENDIENTES.includes(d.estado) ? 'alerta' : 'neutro'}>
-                    {ESTADO_AVANCE[d.estado] ?? d.estado}
-                  </Chip>
-                )}
-              </p>
-              <p className="mt-1 text-sm text-ink-2">
-                Avance {pct(d.avance)}
-                {interno && d.confianza ? ` · confianza del agente ${pct(d.confianza)}` : ''}
-                {d.fecha && (
-                  <>
-                    {' · '}
-                    <span className="whitespace-nowrap">{formatear(d.fecha, 'fecha')}</span>
-                  </>
-                )}
-              </p>
-              <p className="mt-1 font-condensed text-sm tabular-nums text-ink">
-                Período {cantidad.format(Number(d.periodo))} {linea.unidad} · ya pagado{' '}
-                {cantidad.format(Number(d.anterior))} {linea.unidad}
-              </p>
-              {d.documento_faltante && (
-                <p className="mt-1 text-sm text-warning">
-                  Falta {d.documento_faltante}: quedan {cantidad.format(Number(d.pendiente_documento))} {linea.unidad}{' '}
-                  por pagar cuando llegue.
-                </p>
-              )}
-              {Number(d.pendiente_validacion) > 0 && (
-                <p className="mt-1 text-sm text-ink-2">
-                  {cantidad.format(Number(d.pendiente_validacion))} {linea.unidad} quedan para el siguiente período.
-                </p>
-              )}
-              {interno && d.explicacion && <p className="mt-2 text-sm text-ink">Agente: {d.explicacion}</p>}
-              {interno && d.comentario && <p className="mt-1 text-sm text-ink">Oficina técnica: {d.comentario}</p>}
-              {interno &&
-                d.avance_id !== undefined &&
-                (d.fotos && d.fotos.length > 0 ? (
-                  <ul className="mt-2 flex flex-wrap gap-2" aria-label={`Fotos del reporte de ${d.iwp}`}>
-                    {d.fotos.map((id, i, todas) => (
-                      <li key={id}>
-                        <FotoEvidencia
-                          adjuntoId={id}
-                          alt={`Foto ${i + 1} de ${todas.length} del reporte de ${d.iwp}${d.fecha ? `, ${formatear(d.fecha, 'fecha')}` : ''}`}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-2 flex items-center gap-1 text-sm text-ink-3">
-                    <ImageOff aria-hidden className="size-4" />
-                    Sin fotos en este reporte
-                  </p>
-                ))}
-            </li>
-          ))}
-          {linea.detalle.length === 0 && <li className="text-ink-2">Sin avance en este período.</li>}
-        </ul>
+        {conMandante && linea.decision_mandante !== 'pendiente' && <DecisionVista linea={linea} interno={interno} />}
+        <DetalleSubEtapas linea={linea} interno={interno} />
 
         {decide && (
           <form id={idFormulario} onSubmit={enviar} className="flex flex-col gap-3 border-t border-line pt-4">
@@ -793,7 +950,7 @@ function PanelLinea({
                   rows={2}
                   value={comentario}
                   onChange={(e) => setComentario(e.target.value)}
-                  className={`${entrada} h-auto py-2`}
+                  className={`${entrada} h-auto py-2 sm:h-auto`}
                 />
               )}
             </Campo>
@@ -801,5 +958,205 @@ function PanelLinea({
         )}
       </div>
     </PanelLateral>
+  )
+}
+
+function Cifras({ linea, moneda }: { linea: Linea; moneda: string }) {
+  return (
+    <dl className="grid grid-cols-2 gap-3 font-condensed tabular-nums">
+      <div>
+        <dt className="font-sans text-sm text-ink-3">Período</dt>
+        <dd>
+          {cantidad.format(linea.cantidad_periodo)} {linea.unidad}
+        </dd>
+      </div>
+      <div>
+        <dt className="font-sans text-sm text-ink-3">Monto del período</dt>
+        <dd>{formatoMonto(linea.monto_periodo, moneda)}</dd>
+      </div>
+      <div>
+        <dt className="font-sans text-sm text-ink-3">Acumulado</dt>
+        <dd>
+          {cantidad.format(linea.cantidad_acumulada)} de {cantidad.format(linea.cantidad_contrato)} {linea.unidad}
+        </dd>
+      </div>
+      <div>
+        <dt className="font-sans text-sm text-ink-3">Precio unitario</dt>
+        <dd>{formatoMonto(linea.precio_unitario, moneda)}</dd>
+      </div>
+    </dl>
+  )
+}
+
+function DetalleSubEtapas({ linea, interno }: { linea: Linea; interno: boolean }) {
+  return (
+    <>
+      <h3 className="font-condensed text-lg font-semibold">De dónde sale el monto</h3>
+      <ul className="flex flex-col gap-3">
+        {linea.detalle.map((d) => (
+          <li key={`${d.iwp}-${d.sub_etapa}`} className="rounded-md border border-line p-3">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-sm">{d.iwp}</span>
+              <span className="font-medium">{d.nombre}</span>
+              {interno && d.estado && (
+                <Chip tono={PENDIENTES.includes(d.estado) ? 'alerta' : 'neutro'}>
+                  {ESTADO_AVANCE[d.estado] ?? d.estado}
+                </Chip>
+              )}
+            </p>
+            <p className="mt-1 text-sm text-ink-2">
+              Avance {pct(d.avance)}
+              {interno && d.confianza ? ` · confianza del agente ${pct(d.confianza)}` : ''}
+              {d.fecha && (
+                <>
+                  {' · '}
+                  <span className="whitespace-nowrap">{formatear(d.fecha, 'fecha')}</span>
+                </>
+              )}
+            </p>
+            <p className="mt-1 font-condensed text-sm tabular-nums text-ink">
+              Período {cantidad.format(Number(d.periodo))} {linea.unidad} · ya pagado{' '}
+              {cantidad.format(Number(d.anterior))} {linea.unidad}
+            </p>
+            {d.documento_faltante && (
+              <p className="mt-1 text-sm text-warning">
+                Falta {d.documento_faltante}: quedan {cantidad.format(Number(d.pendiente_documento))} {linea.unidad} por
+                pagar cuando llegue.
+              </p>
+            )}
+            {Number(d.pendiente_validacion) > 0 && (
+              <p className="mt-1 text-sm text-ink-2">
+                {cantidad.format(Number(d.pendiente_validacion))} {linea.unidad} quedan para el siguiente período.
+              </p>
+            )}
+            {interno && d.explicacion && <p className="mt-2 text-sm text-ink">Agente: {d.explicacion}</p>}
+            {interno && d.comentario && (
+              <p className="mt-1 text-sm text-ink">
+                {d.comentario.startsWith(COMENTARIO_MANDANTE) ? d.comentario : `Oficina técnica: ${d.comentario}`}
+              </p>
+            )}
+            {interno &&
+              d.avance_id !== undefined &&
+              (d.fotos && d.fotos.length > 0 ? (
+                <ul className="mt-2 flex flex-wrap gap-2" aria-label={`Fotos del reporte de ${d.iwp}`}>
+                  {d.fotos.map((id, i, todas) => (
+                    <li key={id}>
+                      <FotoEvidencia
+                        adjuntoId={id}
+                        alt={`Foto ${i + 1} de ${todas.length} del reporte de ${d.iwp}${d.fecha ? `, ${formatear(d.fecha, 'fecha')}` : ''}`}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 flex items-center gap-1 text-sm text-ink-3">
+                  <ImageOff aria-hidden className="size-4" />
+                  Sin fotos en este reporte
+                </p>
+              ))}
+          </li>
+        ))}
+        {linea.detalle.length === 0 && <li className="text-ink-2">Sin avance en este período.</li>}
+      </ul>
+    </>
+  )
+}
+
+function ChipDecision({ decision }: { decision: string }) {
+  const objetada = OBJETADAS.includes(decision)
+  return (
+    <Chip tono={objetada ? 'alerta' : decision === 'aprobada' ? 'exito' : 'neutro'}>
+      {objetada && <CircleAlert aria-hidden className="mr-1 size-3" />}
+      {decision === 'aprobada' && <CircleCheck aria-hidden className="mr-1 size-3" />}
+      {DECISION_MANDANTE[decision] ?? decision}
+    </Chip>
+  )
+}
+
+function DecisionVista({ linea, interno }: { linea: Linea; interno: boolean }) {
+  return (
+    <div className="rounded-md border border-line-strong p-3">
+      <p className="flex items-center gap-2 text-sm text-ink-2">
+        {interno ? 'Decisión del mandante' : 'Tu decisión'} <ChipDecision decision={linea.decision_mandante} />
+      </p>
+      {linea.comentario_mandante && <blockquote className="mt-1 text-ink">«{linea.comentario_mandante}»</blockquote>}
+    </div>
+  )
+}
+
+function DecisionDelMandante({
+  idFormulario,
+  linea,
+  decision,
+  comentario,
+  error,
+  onDecision,
+  onComentario,
+  onGuardar,
+}: {
+  idFormulario: string
+  linea: Linea
+  decision: string
+  comentario: string
+  error: ErrorDecision | null
+  onDecision: (decision: string) => void
+  onComentario: (texto: string) => void
+  onGuardar: () => void
+}) {
+  const conComentario = OBJETADAS.includes(decision)
+  const idTitulo = useId()
+  const etiqueta: Record<string, string> = {
+    observada: 'Qué observas',
+    respaldo: 'Qué respaldo necesitas',
+    rechazada: 'Por qué la rechazas',
+  }
+  return (
+    <form
+      id={idFormulario}
+      onSubmit={(e) => {
+        e.preventDefault()
+        onGuardar()
+      }}
+      className="flex flex-col gap-3 rounded-md border border-line-strong p-3"
+    >
+      <fieldset aria-labelledby={idTitulo} className="flex flex-col gap-2">
+        <h3 id={idTitulo} className="mb-1 font-condensed text-lg font-semibold">
+          Tu decisión sobre la partida
+        </h3>
+        {error && error.campo !== 'comentario' && <Aviso>{error.mensaje}</Aviso>}
+        {Object.keys(ACCION_MANDANTE).map((o) => (
+          <label
+            key={o}
+            className="flex min-h-11 items-center gap-2 rounded-md border border-line-strong px-3 has-checked:border-primary has-checked:bg-primary-soft has-checked:font-medium sm:min-h-9"
+          >
+            <input
+              type="radio"
+              name={`decision-${linea.id}`}
+              value={o}
+              checked={decision === o}
+              onChange={() => onDecision(o)}
+              className={`size-4 accent-primary ${foco}`}
+            />
+            {ACCION_MANDANTE[o]}
+          </label>
+        ))}
+      </fieldset>
+      <Campo
+        etiqueta={etiqueta[decision] ?? 'Comentario'}
+        obligatorio={conComentario}
+        error={error?.campo === 'comentario' ? error.mensaje : undefined}
+      >
+        {(props) => (
+          <textarea
+            {...props}
+            required={conComentario}
+            rows={3}
+            value={comentario}
+            onChange={(e) => onComentario(e.target.value)}
+            className={`${entrada} h-auto py-2 sm:h-auto`}
+          />
+        )}
+      </Campo>
+    </form>
   )
 }

@@ -29,8 +29,10 @@
   - Miniaturas de las fotos del capataz en el panel de cada avance, solo para quien revisa; el mandante no las recibe. Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-mi-turno.md.
 - [x] 3.2 PDF del EDP con anexo fotográfico (WeasyPrint); verificar que se abre y coincide con los montos de la pantalla
   - `GET /edp/{id}/pdf` (`app/edp/pdf/`): resumen, detalle por partida, firmas y anexo con una foto por reporte de terreno; con los mismos permisos que ver el EDP (mandante solo el suyo y enviado, capataz nunca). Estilo con `tokens.css`, que genera `scripts/tokens.mjs`. Botón "Descargar PDF" en la web. La semilla agrega 8 reportes de diciembre con fotos sintéticas (`app/fotos_demo`). Verificado en Chrome: el líquido del PDF coincide con la pantalla para OT (borrador) y mandante. Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-pdf-edp.md.
-- [ ] 3.3 Portal del mandante con decisiones por partida y aprobación total; verificar con usuario mandante sintético que no ve otros contratos
-- [ ] 3.4 Memoria de observaciones del mandante y marca de riesgo en el siguiente EDP; prueba con el caso del protocolo
+- [x] 3.3 Portal del mandante con decisiones por partida y aprobación total; verificar con usuario mandante sintético que no ve otros contratos
+  - `POST /edp/{id}/lineas/{linea}/mandante` (aprobar, observar, pedir respaldo o rechazar con comentario), `POST /edp/{id}/aprobar` y `POST /edp/{id}/devolver`, solo para el rol mandante y su empresa (otra empresa 404; OT, gerencia y capataz 403). El EDP devuelto queda observado y OT crea una revisión (`POST /edp/{id}/revision`, mismo corte): las partidas objetadas vuelven a la bandeja con el comentario del mandante. En la web: columna de decisión, panel con la decisión por partida, aprobar o devolver con confirmación y "Crear revisión" para OT. Pruebas en `tests/test_mandante_edp.py`; flujo completo verificado en Chrome. Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-portal-mandante.md.
+- [x] 3.4 Memoria de observaciones del mandante y marca de riesgo en el siguiente EDP; prueba con el caso del protocolo
+  - `app/edp/memoria.py`: al armar, las partidas con avances por decidir muestran primero lo que el mandante objetó (la misma partida en la revisión) y, si antes rechazó por un documento, "Riesgo de rechazo" en cada partida con documentos pendientes. Prueba `test_memoria_marca_riesgo_en_el_siguiente_edp`. La semilla deja en el EDP 2 un rechazo por protocolo corregido en la rev. 1, y el EDP 3 lo anticipa.
 
 ## 4. Demo
 

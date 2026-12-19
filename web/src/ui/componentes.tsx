@@ -39,11 +39,13 @@ export function Aviso({
   )
 }
 
-export function Chip({ children, tono = 'neutro' }: { children: ReactNode; tono?: 'neutro' | 'alerta' }) {
+export function Chip({ children, tono = 'neutro' }: { children: ReactNode; tono?: 'neutro' | 'alerta' | 'exito' }) {
   const estilos =
     tono === 'alerta'
       ? 'border-warning bg-accent-soft text-warning'
-      : 'border-line bg-surface-disabled text-ink-2'
+      : tono === 'exito'
+        ? 'border-success bg-success-soft text-success'
+        : 'border-line bg-surface-disabled text-ink-2'
   return (
     <span className={`inline-flex items-center rounded-sm border px-1.5 text-xs font-medium ${estilos}`}>
       {children}
