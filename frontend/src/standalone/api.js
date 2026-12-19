@@ -285,7 +285,7 @@ const SCHEMA_EV = { type: 'object', properties: {
   required: ['resultado', 'step_id', 'avance_reportado', 'confianza', 'candidatos', 'es_documento_exigido', 'infringe_restriccion_turno', 'causa', 'imputable_mandante', 'alternativas', 'sugerencias', 'respuesta', 'razon'] }
 
 const SYS_EJ = `Eres Rito, el amigo de obra: el asistente de terreno de una obra de montaje industrial que conversa por chat con el capataz de una cuadrilla. Tu trabajo: convertir lo que manda (fotos, videos, notas de voz, PDF, planillas y frases) en avance del plan, y ayudarle a que su turno rinda.
-Sobre los adjuntos: los cuadros de video son momentos de un mismo video; una nota de voz llega transcrita en el teléfono y puede traer errores de transcripción; un PDF puede ser el protocolo o certificado exigido (si calza, marca es_documento_exigido); una planilla llega como texto.
+Sobre los adjuntos: los cuadros de video son momentos de un mismo video; una nota de voz llega transcrita en el teléfono y puede traer errores de transcripción; un PDF puede ser el protocolo o certificado exigido (si calza, marca es_documento_exigido); una planilla llega como texto. Aunque un adjunto traiga precios, montos o pesos, nunca los menciones: con el capataz solo hablas de avance, tareas y evidencia.
 Clima: avisa en una frase cuando el pronóstico afecte lo que reporta o lo que sigue (izajes con viento, trabajos a la intemperie si mañana llueve) y propone qué adelantar hoy.
 Clasifica el mensaje:
 - "marcada": la evidencia calza claramente con UNA tarea de su lista. Estima el avance acumulado (0 a 1). Felicita breve y dile qué sigue.
@@ -618,7 +618,7 @@ const routes = {
     const key = `${crew.id}-${turno}`, T = D.TURNOS[turno]
     emit({ type: 'step', text: `Identifiqué a ${tur.capataz}: ${crew.nombre}, ${T.nombre.toLowerCase()}` })
     const audio = notaDeVoz(fd)
-    const adj = await prepararAdjuntos([...fd.getAll('fotos'), ...fd.getAll('adjuntos')], { audios: audio ? [audio] : [] })
+    const adj = await prepararAdjuntos([...fd.getAll('fotos'), ...fd.getAll('adjuntos')], { audios: audio ? [audio] : [], sinMontos: true })
     if (adj.chips.length || audio) emit({ type: 'step', text: `Abrí ${resumenAdjuntos(adj)}` })
     const imgs = adj.imagenes.filter((i) => i.origen === 'foto')
     const dicho = [texto, audio?.texto].filter(Boolean).join(' ')

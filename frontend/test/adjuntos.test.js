@@ -51,6 +51,18 @@ describe('adjuntos', () => {
   })
 })
 
+describe('planillas del capataz sin montos', () => {
+  it('saca las columnas de plata y oculta cifras en pesos', async () => {
+    const csv =
+      'tarea,avance,precio unitario,total\nPernos eje B,80%,$ 12.500,$ 1.250.000\nGrout,50%,3 UF,9 UF\nNota,pago de 2.000.000 pesos,,'
+    const p = await prepararAdjuntos([archivo('avance.csv', 'text/csv', csv)], { sinMontos: true })
+    const t = p.textos[0].texto
+    expect(t).toContain('Pernos eje B | 80%')
+    expect(t).not.toMatch(/precio|total|12\.500|1\.250\.000|UF|2\.000\.000/i)
+    expect(t).toContain('[monto oculto]')
+  })
+})
+
 describe('nota de voz del capataz en modo simulado', () => {
   let llamar
   beforeAll(async () => {

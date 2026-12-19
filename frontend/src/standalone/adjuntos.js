@@ -76,8 +76,20 @@ export async function cuadrosDeVideo(file, n = LIMITES.cuadros) {
 const celda = (v) =>
   v == null ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).replace(/\s+/g, ' ').trim()
 
-export function tablaATexto(filas, { filas: maxF = LIMITES.filas, columnas: maxC = LIMITES.columnas } = {}) {
-  const limpias = filas.filter((f) => f.some((v) => celda(v)))
+// Regla del capataz (RF-ROL-07, RF-MOV-11): de lo que él adjunta no pasan columnas de plata ni cifras en pesos
+const COLUMNA_PLATA = /precio|monto|valor|costo|total|importe|tarifa|neto|iva|pesos|\$|\bclp\b|\buf\b|\busd\b/i
+const CIFRA_PLATA = /(\$|\bclp\b|\busd\b|\buf\b)\s*-?\d[\d.,]*|-?\d[\d.,]*\s*(\$|clp|usd|uf|pesos|mm|millones)\b/gi
+export const ocultarMontos = (t) => t.replace(CIFRA_PLATA, '[monto oculto]')
+
+export function tablaATexto(
+  filas,
+  { filas: maxF = LIMITES.filas, columnas: maxC = LIMITES.columnas, sinMontos = false } = {},
+) {
+  let limpias = filas.filter((f) => f.some((v) => celda(v)))
+  if (sinMontos && limpias.length) {
+    const fuera = new Set(limpias[0].map((v, i) => (COLUMNA_PLATA.test(celda(v)) ? i : -1)).filter((i) => i >= 0))
+    limpias = limpias.map((f) => f.filter((_, i) => !fuera.has(i)))
+  }
   const txt = limpias
     .slice(0, maxF)
     .map((f) => f.slice(0, maxC).map(celda).join(' | '))
@@ -107,18 +119,18 @@ export function leerCsv(texto) {
   })
 }
 
-async function planillaATexto(file) {
+async function planillaATexto(file, sinMontos) {
   const hojas = await readXlsxFile(file)
   return hojas
     .slice(0, 4)
-    .map((h) => `Hoja "${h.sheet}":\n${tablaATexto(h.data)}`)
+    .map((h) => `Hoja "${h.sheet}":\n${tablaATexto(h.data, { sinMontos })}`)
     .join('\n\n')
 }
 
 const leerTexto = (f) => (f.text ? f.text() : new Response(f).text())
 
 // Devuelve lo que se manda a Claude (imagenes, documentos, texto extra) y lo que se muestra en el chat
-export async function prepararAdjuntos(files, { audios = [] } = {}) {
+export async function prepararAdjuntos(files, { audios = [], sinMontos = false } = {}) {
   const r = { imagenes: [], documentos: [], textos: [], chips: [], avisos: [], audios: [] }
   let fotos = 0,
     pdfs = 0
@@ -153,11 +165,11 @@ export async function prepararAdjuntos(files, { audios = [] } = {}) {
       } else if (tipo === 'planilla' || tipo === 'texto') {
         const t =
           tipo === 'planilla'
-            ? await planillaATexto(f)
+            ? await planillaATexto(f, sinMontos)
             : nombre.toLowerCase().endsWith('.csv') || f.type === 'text/csv'
-              ? tablaATexto(leerCsv(await leerTexto(f)))
+              ? tablaATexto(leerCsv(await leerTexto(f)), { sinMontos })
               : await leerTexto(f)
-        r.textos.push({ nombre, texto: t.slice(0, LIMITES.caracteres) })
+        r.textos.push({ nombre, texto: (sinMontos ? ocultarMontos(t) : t).slice(0, LIMITES.caracteres) })
         r.chips.push({ tipo, nombre, detalle: tipo === 'planilla' ? 'planilla Excel' : 'texto' })
       } else if (tipo === 'xls') {
         r.avisos.push(`${nombre} es Excel antiguo (.xls): guárdalo como .xlsx o .csv y vuelve a mandarlo.`)
