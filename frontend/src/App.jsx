@@ -121,7 +121,7 @@ const ROLES = [
 ]
 
 const GUIA = [
-  ['capataz', 'Manda la foto de las vigas del eje B', 'Elige la foto de prueba y escribe que terminaste.'],
+  ['capataz', 'Reporta el avance de las vigas del eje B', 'Saca o adjunta una foto, o escribe que terminaste.'],
   ['capataz', 'Di que no pudiste avanzar por lluvia', 'El agente registra la causa y te propone otra tarea.'],
   ['ot', 'Revisa la bandeja y el EDP con IA', 'Valida lo pendiente y pide el protocolo que falta.'],
   ['mandante', 'Aprueba, observa y descarga el PDF', 'Cada decisión queda trazada por partida.'],
@@ -380,17 +380,14 @@ function EntregaTurno({ c, tu }) {
 function Phone({ c, tu, chat, draft, setDraft }) {
   const { s, runAgent, act, run } = useApp()
   const [files, setFiles] = useState([])
-  const [muestras, setMuestras] = useState([])
   const voz = useNotaDeVoz()
   const [cerrandoVoz, setCerrandoVoz] = useState(false)
   const end = useRef(null)
   const input = useRef(null)
   const busy = act?.path === '/api/evidencia'
-  useEffect(() => { api('/api/muestras').then(setMuestras).catch(() => {}) }, [])
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [chat.length, busy, act?.pasos.length])
   useEffect(() => { if (draft) input.current?.focus() }, [draft])
 
-  const addSample = async (m) => { const b = await (await fetch(m.url)).blob(); setFiles((f) => [...f, new File([b], m.nombre + '.jpg', { type: 'image/jpeg' })]) }
   const send = async (texto = draft) => {
     let audio = null
     if (voz.grabando) {
@@ -439,7 +436,6 @@ function Phone({ c, tu, chat, draft, setDraft }) {
       {last?.sugerencias?.length > 0 && !busy && <div className="quick sug">{last.sugerencias.map((q) => <button key={q} disabled={cerrandoVoz} onClick={() => send(q)}>{q}</button>)}</div>}
       <div className="quick">{RAPIDAS.map(([l, t]) => <button key={l} disabled={cerrandoVoz} onClick={() => (t.endsWith('?') ? send(t) : setDraft(t))}>{l}</button>)}</div>
       <PorEnviar files={files} setFiles={setFiles} />
-      <div className="samples"><span>Fotos de prueba</span>{muestras.map((m) => <button key={m.nombre} disabled={cerrandoVoz} onClick={() => addSample(m)} title={m.nombre.replace(/-/g, ' ')}><img src={m.url} alt={m.nombre.replace(/-/g, ' ')} /></button>)}</div>
       {voz.error && <p className="voz-error" role="alert">{voz.error}</p>}
       <span className="sr-only" role="status">{cerrandoVoz ? 'Transcribiendo tu nota de voz' : ''}</span>
       <div className="composer">

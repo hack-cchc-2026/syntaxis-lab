@@ -5,20 +5,9 @@ import { describirAdjuntos, prepararAdjuntos } from './adjuntos.js'
 import { aplicarParche, crearCanales, desempacar, empacar, instantanea, parche, pesoDe } from './vivo.js'
 import { FICHA, ORGANIGRAMA, SUPERVISORES, DISCIPLINA, warRoom, dotacion } from './obra.js'
 import { bmpEstandar, PBC, actividadesDesdePlan, stepsDesdeActividad, xerExport, xerParse, NUEVAS_REV_C, trisemanal, CONTRATO, addDays as addD } from './plan.js'
-import vigas from '../../../samples/vigas-eje-b-izadas.jpg'
-import borrosa from '../../../samples/foto-borrosa.jpg'
-import protocolo from '../../../samples/protocolo-torque-iwp-211.jpg'
-import bomba from '../../../samples/bomba-bp-03-posicionada.jpg'
-import { REPORTES, FOTOS_TERRENO } from './reportes.js'
+import { REPORTES } from './reportes.js'
 
 const D = SEED
-const MUESTRAS = [
-  { nombre: 'bomba-bp-03-posicionada', url: bomba },
-  { nombre: 'foto-borrosa', url: borrosa },
-  { nombre: 'protocolo-torque-iwp-211', url: protocolo },
-  { nombre: 'vigas-eje-b-izadas', url: vigas },
-  ...FOTOS_TERRENO,
-]
 const UMBRAL_CONFIANZA = 0.8
 const CONFIANZA_SIN_FOTO = 0.7 // un reporte sin foto ni documento nunca se valida solo
 const UMBRAL_MONTO = 60_000_000
@@ -706,7 +695,6 @@ const routes = {
     log('Agente de control de gestión', 'Analizó un escenario qué pasaría si')
     return { texto: txt }
   },
-  'GET /api/muestras': () => MUESTRAS,
   'POST /api/settings': async (b) => {
     if (MODE.server) {
       const r = await ORIG(`${API}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
@@ -989,7 +977,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
 
 // ---------------------------------------------------------------- en vivo entre dispositivos
 const SALA = new URLSearchParams(window.location?.search || '').get('sala') || 'obra-demo'
-const NO_DIFUNDIR = /^\/api\/(settings|state|muestras)/
+const NO_DIFUNDIR = /^\/api\/(settings|state)/
 const MAX_REALTIME = 240000 // Supabase Realtime acepta mensajes de hasta 256 KB
 let VIVO = null, respondiendo = null, alDia = false
 const capatazDe = (chat) => { const [c, t] = String(chat).split('-'); return D.CUADRILLAS.find((x) => x.id === c)?.turnos.find((x) => x.id === t)?.capataz || 'Un capataz' }
