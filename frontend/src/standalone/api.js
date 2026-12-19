@@ -127,12 +127,13 @@ function kpis(steps) {
 const lecciones = () => [...D.LECCIONES, ...(S.lecciones || [])]
 const ACCION_MANDANTE = { observada: 'aprobada con observación', respaldo: 'devuelta por falta de respaldo', rechazada: 'rechazada' }
 function aprender(codigo, accion, comentario) {
-  const p = PART[codigo], n = D.LECCIONES.length + S.lecciones.length + 1
-  const l = { id: `L${n}`, quien: `${D.PROYECTO.mandante.replace(/\s*\(.*\)$/, '')} (mandante)`, fuente: `EDP ${D.EDP_ANTERIORES.length + 1}, partida ${codigo} ${ACCION_MANDANTE[accion]}`,
+  const p = PART[codigo], igual = (x) => x.partida === codigo && x.comentario === comentario
+  const mayor = Math.max(D.LECCIONES.length, ...S.lecciones.map((x) => Number(String(x.id).slice(1)) || 0))
+  const l = { id: S.lecciones.find(igual)?.id || `L${mayor + 1}`, quien: `${D.PROYECTO.mandante.replace(/\s*\(.*\)$/, '')} (mandante)`, fuente: `EDP ${D.EDP_ANTERIORES.length + 1}, partida ${codigo} ${ACCION_MANDANTE[accion]}`,
     que: `Comentó sobre ${p?.descripcion || codigo}: «${comentario}»`, comentario, partida: codigo, accion,
     impacto: accion === 'observada' ? 'Se pagó, pero queda la observación en el EDP' : 'La partida no se paga hasta resolverlo',
     prevencion: `Antes de enviar ${codigo} en el próximo EDP, resolver lo que pidió el mandante: ${comentario}`, aprendida: now(), nueva: true }
-  S.lecciones = [...S.lecciones.filter((x) => !(x.partida === codigo && x.comentario === comentario)), l]
+  S.lecciones = [...S.lecciones.filter((x) => !igual(x)), l]
   return l
 }
 // Lo que el mandante devolvió u observó y oficina técnica aún no gestiona
@@ -636,7 +637,7 @@ function contextoGestion() {
   return { kpis: k, cwps: Object.values(r.cwp).map((c) => ({ cwp: c.id, nombre: c.nombre, real: +c.fisico.toFixed(3), programado: +c.programado.toFixed(3) })), tareas_por_cuadrilla: tareas,
     turnos: D.CUADRILLAS.flatMap((c) => c.turnos.map((t) => ({ id: `${c.id}-${t.id}`, cuadrilla: c.nombre, turno: D.TURNOS[t.id].nombre, capataz: t.capataz }))),
     causas_no_cumplimiento_hoy: S.cnc.map(({ cuadrilla, turno, causa, alternativa }) => ({ cuadrilla, turno, causa, alternativa })),
-    restricciones_turno: D.RESTRICCIONES_TURNO, clima: `Pronóstico sintético: hoy ${CLIMA.hoy}; mañana ${CLIMA.manana}`, lecciones: lecciones() }
+    restricciones_turno: D.RESTRICCIONES_TURNO, clima: `Pronóstico sintético: hoy ${CLIMA.hoy}; mañana ${CLIMA.manana}`, lecciones: D.LECCIONES }
 }
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
 // Nota de voz grabada en el chat: llega transcrita desde el teléfono (Claude no recibe audio)
@@ -1161,7 +1162,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
       bandeja_oficina_tecnica: { por_validar: S.evidencias.filter((e) => e.estado === 'pendiente').length, alertas_edp: S.analisis_edp?.alertas || [], documentos: S.cumplimiento } }
     let txt, meta = null, sugerencias = []
     if (SET.has) {
-      const ctx = { ...contextoGestion(), ...extra, edp_actual: { totales: edp.totales, lineas: edp.lineas.map(({ codigo, descripcion, monto, periodo, unidad }) => ({ codigo, descripcion, monto, periodo, unidad })) }, edp_anteriores: D.EDP_ANTERIORES, proyecto: D.PROYECTO,
+      const ctx = { ...contextoGestion(), lecciones: lecciones(), ...extra, edp_actual: { totales: edp.totales, lineas: edp.lineas.map(({ codigo, descripcion, monto, periodo, unidad }) => ({ codigo, descripcion, monto, periodo, unidad })) }, edp_anteriores: D.EDP_ANTERIORES, proyecto: D.PROYECTO,
         nota_factoring: 'Ahorro estimado por sacar el EDP el día de corte en vez de 15 días después = neto × tasa mensual × 15/30.' }
       const history = S.chat_gerencia.slice(-8).map((m) => ({ role: m.role, content: m.texto || m.audio?.texto || '(mensaje con adjuntos)' }))
       emit({ type: 'step', text: 'Rito está pensando la respuesta' })
