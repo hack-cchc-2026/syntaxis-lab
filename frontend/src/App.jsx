@@ -7,6 +7,7 @@ import { POSES, RITO_LOGO, poseDe } from './rito.js'
 import { VARIABLES, PRESETS, escenario, tornado } from './whatif.js'
 import { api, clp, css, descargar, edpPdf, enTelefono, fecha, minus, mm, num, pct, post, shortModel, stream } from './lib.js'
 import { ACEPTA, tipoDe } from './standalone/adjuntos.js'
+import { respuestaParcial } from './standalone/vivo.js'
 import { reloj, useNotaDeVoz, vozDisponible, vozTranscribe } from './voz.js'
 import { activarAvisosSupervisor, avisarCapataz, avisarSupervisor, avisosSupervisorActivos, prepararAvisos } from './avisos.js'
 
@@ -169,7 +170,7 @@ export default function App() {
     try {
       return await stream(path, body, (ev) => {
         if (ev.type === 'step') setAct((a) => a && { ...a, pasos: [...a.pasos, ev.text] })
-        if (ev.type === 'delta') { setAct((a) => a && { ...a, chars: ev.text.length }); onDelta?.(ev.text) }
+        if (ev.type === 'delta') { setAct((a) => a && { ...a, chars: ev.text.length, parcial: respuestaParcial(ev.text) }); onDelta?.(ev.text) }
       })
     } catch (e) { setErr(e.message) } finally { setAct(null); load() }
   }
@@ -546,6 +547,25 @@ function EntregaTurno({ c, tu }) {
   return <button className="btn sm" onClick={() => runAgent('Preparando la entrega de turno', '/api/turno/entrega', { cuadrilla: c.id, turno: tu.id })}>Entregar turno a {otro.capataz.split(' ')[0]}</button>
 }
 
+// Rito respondiendo en otro dispositivo (el teléfono del capataz): sus pasos y el texto a medida que se escribe
+const ESPERA_MAX_MS = 90000
+function useEscribiendo(chat) {
+  const [e, setE] = useState(null)
+  useEffect(() => {
+    let t
+    const f = ({ detail: d }) => {
+      if (d.chat !== chat) return
+      clearTimeout(t)
+      if (d.fin) return setE(null)
+      setE((x) => ({ paso: d.paso || x?.paso || '', parcial: d.parcial || x?.parcial || '' }))
+      t = setTimeout(() => setE(null), ESPERA_MAX_MS) // si se corta la conexión, no queda escribiendo para siempre
+    }
+    window.addEventListener('edp-escribiendo', f)
+    return () => { window.removeEventListener('edp-escribiendo', f); clearTimeout(t); setE(null) }
+  }, [chat])
+  return e
+}
+
 function Phone({ c, tu, chat, draft, setDraft }) {
   const { s, runAgent, act, run } = useApp()
   const [files, setFiles] = useState([])
@@ -554,7 +574,9 @@ function Phone({ c, tu, chat, draft, setDraft }) {
   const end = useRef(null)
   const input = useRef(null)
   const busy = act?.path === '/api/evidencia'
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [chat.length, busy, act?.pasos.length])
+  const remoto = useEscribiendo(`${c.id}-${tu.id}`)
+  const escribe = busy ? { paso: act.pasos.at(-1), parcial: act.parcial } : remoto
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [chat.length, !!escribe, escribe?.paso, escribe?.parcial?.length])
   useEffect(() => { if (draft) input.current?.focus() }, [draft])
 
   const send = async (texto = draft) => {
@@ -591,7 +613,7 @@ function Phone({ c, tu, chat, draft, setDraft }) {
 
   return (
     <div className="phone">
-      <div className="phone-top"><img className="rface" src={POSES[busy ? 'piensa' : 'saluda'].cara} alt="" /><div><b>Rito, tu amigo de obra</b><small>{busy ? 'escribiendo…' : 'en línea'}</small></div>{SOLO_CAPATAZ && <Version corta />}</div>
+      <div className="phone-top"><img className="rface" src={POSES[escribe ? 'piensa' : 'saluda'].cara} alt="" /><div><b>Rito, tu amigo de obra</b><small>{escribe ? 'escribiendo…' : 'en línea'}</small></div>{SOLO_CAPATAZ && <Version corta />}</div>
       <div className="msgs">
         {chat.map((m, i) => (
           <React.Fragment key={m.id}>
@@ -621,7 +643,9 @@ function Phone({ c, tu, chat, draft, setDraft }) {
           </div>
           </React.Fragment>
         ))}
-        {busy && <div className="mrow bot"><img className="rface" src={POSES.piensa.cara} alt="" /><div className="msg bot typing"><div className="dots"><i /><i /><i /></div><small className="muted">{act.pasos.at(-1) || 'Leyendo…'}</small></div></div>}
+        {escribe && <div className="mrow bot"><img className="rface" src={POSES.piensa.cara} alt="" /><div className={'msg bot typing' + (escribe.parcial ? ' con-texto' : '')}>
+          {escribe.parcial ? <Md text={escribe.parcial} /> : <div className="dots"><i /><i /><i /></div>}
+          <small className="muted">{escribe.parcial ? 'Rito está escribiendo…' : escribe.paso || 'Leyendo…'}</small></div></div>}
         <div ref={end} />
       </div>
       {last?.sugerencias?.length > 0 && !busy && <div className="quick sug">{last.sugerencias.map((q) => <button key={q} disabled={cerrandoVoz} onClick={() => send(q)}>{q}</button>)}</div>}
