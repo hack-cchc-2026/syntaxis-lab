@@ -1,0 +1,28 @@
+schema: spec-driven
+
+context: |
+  Language: es
+  All artifacts must be written in es.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Proyecto: EDP 0 HH, equipo Syntaxis Lab, Hack CChC 2026 (18 al 20 de diciembre de 2026).
+  Mensaje central: confeccionar un estado de pago (EDP) cuesta 0 HH; las personas solo revisan.
+  Dominio: montaje industrial y construcción en Chile. Términos: EDP, BMP (base de medición y pago),
+  partida, sub-etapa, AWP (CWA > CWP > IWP > step), OT (oficina técnica), ITO, mandante, capataz, turno día/noche.
+  Stack: backend Python 3.12 + FastAPI + SQLAlchemy/Alembic; Supabase (Postgres, Auth Google y correo/clave, Storage);
+  web React + Vite + TypeScript + Tailwind v4 con SVAR React Gantt (MIT); app Android con Expo SDK 58 (React Native + TypeScript) y NativeWind;
+  monorepo pnpm con shared/ (tipos, cliente API, permisos) y design/tokens.json (dirección A "Plano técnico", ver docs/adr/);
+  agentes con Claude (Opus por defecto), streaming por SSE.
+  Reglas: el LLM interpreta y el código calcula (ningún monto sale del modelo); el rol capataz nunca ve
+  estado de pago, montos, precios ni % de pago; sin doble factor en esta etapa.
+  Datos: el repositorio es público. Solo datos sintéticos (obra ficticia "Planta Concentradora Sur").
+  Nunca versionar nombres, códigos, montos ni documentos reales de clientes o mandantes, ni secretos.
+  Documentos base: docs/PRD.md y docs/SRS.md (IDs RF-*/RNF-* para trazabilidad).
+
+rules:
+  tasks:
+    - Cada tarea indica cómo verificarla (prueba, comando o comportamiento observable)
+    - Referenciar los IDs RF-* del SRS cuando aplique
+    - Las tareas de interfaz terminan con revisión del agente revisor-ui-ux (.claude/agents/revisor-ui-ux.md)
+  proposal:
+    - Indicar qué queda fuera de alcance si no es obvio
