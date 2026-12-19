@@ -353,12 +353,13 @@ let _id = 1, PREFIJO = ''
 const nid = () => (PREFIJO ? `${PREFIJO}${_id++}` : _id++)
 const mismo = (a, b) => String(a) === String(b)
 const clone = (x) => JSON.parse(JSON.stringify(x))
-// Escenarios de demo sobre la misma obra: qué le falta al EDP para poder emitirse
+// Escenarios de demo sobre la misma obra: qué le falta al EDP para poder emitirse. Cada uno tiene su capataz
+// (turno día): en la app y en la web solo se cargan esos dos, y elegir el capataz es elegir el escenario
 const ESCENARIOS = {
-  fisico: { nombre: 'Demo 1: falta avance físico', detalle: 'Documentación completa; falta reportar las luminarias del techo' },
-  documentos: { nombre: 'Demo 2: faltan documentos', detalle: 'Avance físico completo; faltan 3 documentos de terreno' },
+  fisico: { nombre: 'Demo 1: falta avance físico', detalle: 'Documentación completa; falta reportar las luminarias del techo', capataz: 'C4-D' },
+  documentos: { nombre: 'Demo 2: faltan documentos', detalle: 'Avance físico completo; faltan 2 documentos de terreno', capataz: 'C2-D' },
 }
-const SIN_DOCS = ['IWP-211-S5', 'IWP-212-S4', 'IWP-223-S3'] // en la demo 2 estos avances llegan sin su documento
+const SIN_DOCS = ['IWP-211-S5', 'IWP-212-S4'] // en la demo 2 estos avances de Pedro Soto llegan sin su documento
 let ESCENARIO = (() => {
   const q = new URLSearchParams(globalThis.location?.search || '').get('demo')
   if (ESCENARIOS[q]) return q
@@ -509,15 +510,13 @@ function validarEdp(edp) {
     controles, lineas, cumplimiento: S.cumplimiento, documentos: S.documentos,
   }
 }
-// Turno que está trabajando ahora (día 08 a 20, noche 20 a 08): el pedido le llega a ese capataz
-const turnoActual = () => { const h = new Date().getHours(); return h >= 8 && h < 20 ? 'D' : 'N' }
 // Rito le pide al capataz, por su propio chat, los documentos que faltan. Devuelve a quién se los pidió.
 function pedirDocumentos(faltantes) {
   const porChat = {}
   for (const f of faltantes) {
     if (S.pedidos.some((p) => p.step_id === f.step && p.estado === 'pedido')) continue
     const crew = D.CUADRILLAS.find((c) => c.id === f.cuadrilla)
-    const tur = crew?.turnos.find((x) => x.id === turnoActual()) || crew?.turnos[0]
+    const tur = crew?.turnos.find((x) => x.id === 'D') || crew?.turnos[0] // la demo usa los capataces del turno día
     const chat = tur && `${crew.id}-${tur.id}`
     if (!chat || !S.chats[chat]) continue
     S.pedidos = S.pedidos.filter((p) => p.step_id !== f.step)
@@ -560,7 +559,7 @@ async function revisarDocumento(esperado, { imagenes = [], documentos = [], text
 }
 const blobDe = async (url) => (await fetch(url)).blob()
 const fechaCorta = (iso) => iso.slice(8, 10) + '-' + iso.slice(5, 7)
-// Rito recuerda al capataz y, si sigue sin llegar, se lo pide al otro turno y deja el caso a oficina técnica
+// Rito recuerda al capataz y, si sigue sin llegar, deja el caso en la bandeja de oficina técnica
 function seguimiento(forzar) {
   const ahora = Date.now(), hechos = []
   for (const p of S.pedidos.filter((x) => x.estado === 'pedido')) {
@@ -572,11 +571,10 @@ function seguimiento(forzar) {
         texto: `${nombre}, te recuerdo el **${minus(p.documento)}** de **${st.nombre}**. Oficina técnica lo necesita antes del ${fechaCorta(CORTE_ACTUAL)} para cerrar la tarea. Si ya está firmado, sácale una foto con el botón.` })
       hechos.push(`Le recordé a ${p.capataz} el ${minus(p.documento)}`)
     } else if (p.recordatorios === 1 && !p.escalado && (forzar || min >= 4)) {
-      const crew = D.CUADRILLAS.find((c) => c.id === p.cuadrilla), otro = crew?.turnos.find((x) => `${crew.id}-${x.id}` !== p.chat)
-      Object.assign(p, { escalado: true, escalado_hora: now(), otro: otro?.capataz || '' })
-      if (otro) S.chats[`${crew.id}-${otro.id}`]?.push({ id: nid(), de: 'agente', tipo: 'pedido', hora: now(), pose: 'foto', pedidos: item, sugerencias: ['Lo busco y te aviso'],
-        texto: `Hola ${otro.capataz.split(' ')[0]}, ¿me ayudas? Falta el **${minus(p.documento)}** de **${st.nombre}** y ${nombre} no ha podido mandarlo. Si lo tienes a mano, sácale una foto con el botón.` })
-      hechos.push(`Escalé el ${minus(p.documento)}: ${otro ? `se lo pedí también a ${otro.capataz} y ` : ''}queda en la bandeja de oficina técnica`)
+      Object.assign(p, { escalado: true, escalado_hora: now() })
+      S.chats[p.chat]?.push({ id: nid(), de: 'agente', tipo: 'pedido', hora: now(), pose: 'foto', pedidos: item, sugerencias: ['Te lo mando hoy'],
+        texto: `${nombre}, sigo sin el **${minus(p.documento)}** de **${st.nombre}**. Le avisé a oficina técnica para que el supervisor te ayude a conseguirlo. Cuando lo tengas, sácale una foto con el botón.` })
+      hechos.push(`Escalé el ${minus(p.documento)}: queda en la bandeja de oficina técnica`)
     }
   }
   if (hechos.length) log('Rito, documentos', hechos.join('. '))
@@ -681,7 +679,7 @@ const routes = {
     const tareas_hoy = Object.fromEntries(D.CUADRILLAS.map((c) => [c.id, tareasHoy(S.steps, c.id)]))
     const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
     return {
-      validacion: validarEdp(edp), pedidos: S.pedidos, documentos: S.documentos, escenario: ESCENARIO, escenarios: ESCENARIOS,
+      validacion: validarEdp(edp), pedidos: S.pedidos, documentos: S.documentos, escenario: ESCENARIO, escenarios: Object.fromEntries(Object.entries(ESCENARIOS).map(([k, e]) => [k, { ...e, capataz_nombre: capatazDe(e.capataz) }])),
       proyecto: D.PROYECTO, partidas: D.PARTIDAS, cuadrillas: D.CUADRILLAS, lecciones: D.LECCIONES, edp_anteriores: D.EDP_ANTERIORES, cumplimiento: S.cumplimiento,
       rollup: rollup(steps), curva_s: curvaS(S.steps), kpis: kpis(S.steps), steps, tareas_hoy,
       chats: S.chats, clima: CLIMA, vivo: VIVO && { conectado: VIVO.estado.conectado, via: VIVO.estado.via }, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
