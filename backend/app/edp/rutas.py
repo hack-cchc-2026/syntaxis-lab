@@ -18,7 +18,7 @@ from app.db import get_db
 from app.edp.armado import ErrorArmado, armar_edp, decidir_linea, enviar_edp, validar_en_lote
 from app.maestros.crud import auditar
 from app.maestros.tipos import Numero
-from app.models import Accion, Contrato, Edp, EdpLinea
+from app.models import Accion, Contrato, Edp, EdpLinea, EstadoEdp
 
 router = APIRouter(tags=["edp"])
 Db = Annotated[Session, Depends(get_db)]
@@ -120,12 +120,29 @@ def _solo_mandante(ctx: ContextoAcceso) -> bool:
     return ctx.roles == ["mandante"]
 
 
-def _visible(ctx: ContextoAcceso, contrato: Contrato) -> bool:
-    """El mandante solo ve los EDP de los contratos de su empresa (RF-ROL-05)."""
+def _visible(ctx: ContextoAcceso, contrato: Contrato, edp: Edp | None = None) -> bool:
+    """El mandante solo ve los EDP de los contratos de su empresa (RF-ROL-05) y recién desde que
+    se le envían: el borrador en revisión es de oficina técnica."""
     if not _solo_mandante(ctx):
         return True
     empresa = ctx.persona.empresa_id
-    return empresa is not None and contrato.mandante_id == empresa
+    if empresa is None or contrato.mandante_id != empresa:
+        return False
+    return edp is None or edp.estado != EstadoEdp.EN_REVISION
+
+
+# Lo que el mandante no ve del detalle: confianza del agente y comentarios internos de OT.
+CAMPOS_INTERNOS = ("confianza", "comentario")
+
+
+def _para_mandante(edp: Edp) -> dict[str, Any]:
+    datos = EdpLeer.model_validate(edp).model_dump(mode="json")
+    for linea in datos["lineas"]:
+        linea["motivo_revision"] = None
+        for detalle in linea["detalle"]:
+            for campo in CAMPOS_INTERNOS:
+                detalle.pop(campo, None)
+    return datos
 
 
 def _conflicto(error: ErrorArmado) -> HTTPException:
@@ -172,13 +189,14 @@ def listar(
     contrato = db.get(Contrato, contrato_id)
     if contrato is None or not _visible(ctx, contrato):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
-    return list(
-        db.scalars(
-            select(Edp)
-            .where(Edp.contrato_id == contrato_id)
-            .order_by(Edp.numero.desc(), Edp.revision.desc())
-        )
+    consulta = (
+        select(Edp)
+        .where(Edp.contrato_id == contrato_id)
+        .order_by(Edp.numero.desc(), Edp.revision.desc())
     )
+    if _solo_mandante(ctx):
+        consulta = consulta.where(Edp.estado != EstadoEdp.EN_REVISION)
+    return list(db.scalars(consulta))
 
 
 @router.get("/proyectos/{proyecto_id}/edp", response_model=list[EdpDelProyecto])
@@ -195,7 +213,9 @@ def listar_del_proyecto(
         .order_by(Edp.corte.desc(), Edp.numero.desc(), Edp.revision.desc())
     )
     if _solo_mandante(ctx):
-        consulta = consulta.where(Contrato.mandante_id == ctx.persona.empresa_id)
+        consulta = consulta.where(
+            Contrato.mandante_id == ctx.persona.empresa_id, Edp.estado != EstadoEdp.EN_REVISION
+        )
     filas = db.execute(consulta)
     return [
         _resumen(edp)
@@ -213,12 +233,12 @@ def ver(
     edp_id: int,
     db: Db,
     ctx: Annotated[ContextoAcceso, Depends(requiere("edp", Accion.VER, _proyecto_del_edp))],
-) -> Edp:
+) -> Edp | dict[str, Any]:
     edp = db.get(Edp, edp_id)
     contrato = db.get(Contrato, edp.contrato_id) if edp else None
-    if edp is None or contrato is None or not _visible(ctx, contrato):
+    if edp is None or contrato is None or not _visible(ctx, contrato, edp):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
-    return edp
+    return _para_mandante(edp) if _solo_mandante(ctx) else edp
 
 
 @router.post("/edp/{edp_id}/enviar", response_model=EdpLeer)

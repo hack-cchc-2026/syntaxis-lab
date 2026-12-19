@@ -21,6 +21,8 @@
 ## 3. Revisión, PDF y mandante
 
 - [ ] 3.1 Bandeja de revisión web (en la dirección elegida) con evidencia, explicación y acciones; validar en lote; verificar escenario "Revisión enfocada"
+  - Hecho (19 dic): pantalla "Estado de pago" con bandeja "Por revisar", explicación del agente, validar / validar parcial / pedir respaldo / observar, validar en lote, volver a armar y envío con confirmación. Escenario "Revisión enfocada" verificado en Chrome (e2e: 4 partidas por revisar, el resto en lote). Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-estado-de-pago.md.
+  - Falta: miniaturas de la evidencia (depende de 2.1); hoy muestra "Sin fotos en este reporte".
 - [ ] 3.2 PDF del EDP con anexo fotográfico (WeasyPrint); verificar que se abre y coincide con los montos de la pantalla
 - [ ] 3.3 Portal del mandante con decisiones por partida y aprobación total; verificar con usuario mandante sintético que no ve otros contratos
 - [ ] 3.4 Memoria de observaciones del mandante y marca de riesgo en el siguiente EDP; prueba con el caso del protocolo

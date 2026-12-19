@@ -1,8 +1,9 @@
 import type { Me } from '@syntaxis/shared'
-import { Database, House, LoaderCircle, LogOut, Ruler } from 'lucide-react'
+import { Database, FileSpreadsheet, House, LoaderCircle, LogOut, Ruler } from 'lucide-react'
 import { type ReactNode, useEffect, useId } from 'react'
 
 import { EditorBmp } from '../bmp/EditorBmp'
+import { PantallaEdp } from '../edp/PantallaEdp'
 import { puede } from '../lib/permisos'
 import { href, useRuta } from '../lib/ruta'
 import { PantallaMantenedores } from '../maestros/PantallaMantenedores'
@@ -43,6 +44,12 @@ export function Shell({ me, cambiando, onCambiarProyecto, onCerrarSesion }: Prop
       visible: puede(me, 'mantenedores', 'ver'),
     },
     {
+      id: 'edp',
+      titulo: 'Estado de pago',
+      icono: <FileSpreadsheet aria-hidden className="size-4" />,
+      visible: puede(me, 'edp', 'ver'),
+    },
+    {
       id: 'bmp',
       titulo: 'Medición y pago (BMP)',
       icono: <Ruler aria-hidden className="size-4" />,
@@ -74,6 +81,8 @@ export function Shell({ me, cambiando, onCambiarProyecto, onCerrarSesion }: Prop
     )
   } else if (!proyectoId || !actual || actual.id === '') {
     contenido = <Inicio me={me} />
+  } else if (actual.id === 'edp') {
+    contenido = <PantallaEdp key={proyectoId} me={me} proyectoId={proyectoId} />
   } else if (actual.id === 'mantenedores') {
     contenido = <PantallaMantenedores me={me} proyectoId={proyectoId} entidad={detalle} />
   } else {

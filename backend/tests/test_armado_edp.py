@@ -271,6 +271,7 @@ def test_mandante_ve_solo_los_edp_de_su_empresa(cliente, ot, mandante_de, obra, 
     edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
     propio = mandante_de(obra["minera"])
     ajeno = mandante_de(obra["otra"])
+    assert cliente.post(f"/edp/{edp['id']}/enviar", headers=ot).status_code == 200
 
     assert cliente.get(f"/edp/{edp['id']}", headers=propio).status_code == 200
     assert _armar(cliente, propio, obra["contrato"], CORTE_1).status_code == 403
@@ -278,6 +279,27 @@ def test_mandante_ve_solo_los_edp_de_su_empresa(cliente, ot, mandante_de, obra, 
     assert cliente.get(f"/edp/{edp['id']}", headers=ajeno).status_code == 404
     assert cliente.get(f"/contratos/{obra['contrato'].id}/edp", headers=ajeno).status_code == 404
     assert cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=ajeno).json() == []
+
+
+def test_mandante_no_ve_el_borrador_ni_lo_interno(cliente, ot, mandante_de, obra, db) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.6"))
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+    mandante = mandante_de(obra["minera"])
+
+    # En revisión es un borrador de oficina técnica: para el mandante no existe todavía.
+    assert cliente.get(f"/edp/{edp['id']}", headers=mandante).status_code == 404
+    assert cliente.get(f"/contratos/{obra['contrato'].id}/edp", headers=mandante).json() == []
+    assert cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=mandante).json() == []
+
+    edp = _decidir(cliente, ot, edp, accion="observar", comentario="Interno de OT").json()
+    assert _decidir(cliente, ot, edp, accion="validar").status_code == 200
+    assert cliente.post(f"/edp/{edp['id']}/enviar", headers=ot).status_code == 200
+
+    visto = cliente.get(f"/edp/{edp['id']}", headers=mandante).json()
+    detalle = visto["lineas"][0]["detalle"][0]
+    assert "confianza" not in detalle and "comentario" not in detalle
+    assert visto["lineas"][0]["motivo_revision"] is None
+    assert len(cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=mandante).json()) == 1
 
 
 def _decidir(cliente, cabeceras, edp: dict[str, Any], **datos: Any):
@@ -364,13 +386,19 @@ def test_capataz_no_decide(cliente, ot, como, obra, db) -> None:
 
 def test_lista_del_proyecto_para_el_mandante(cliente, ot, como, mandante_de, obra, db) -> None:
     _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.6"))
-    _armar(cliente, ot, obra["contrato"], CORTE_1)
+    armado = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
 
+    interna = cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=ot).json()
+    resumen = [(e["contrato_codigo"], e["numero"], e["por_revisar"]) for e in interna]
+    assert resumen == [("CT-1", 1, 1)]
+
+    _decidir(cliente, ot, armado, accion="validar")
+    cliente.post(f"/edp/{armado['id']}/enviar", headers=ot)
     lista = cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=mandante_de(obra["minera"]))
 
     assert lista.status_code == 200, lista.text
     [edp] = lista.json()
-    assert (edp["contrato_codigo"], edp["numero"], edp["por_revisar"]) == ("CT-1", 1, 1)
+    assert (edp["contrato_codigo"], edp["numero"], edp["estado"]) == ("CT-1", 1, "enviado")
     capataz = cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=como("capataz"))
     assert capataz.status_code == 403
 
