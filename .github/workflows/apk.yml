@@ -58,12 +58,12 @@ jobs:
           path: rito.apk
           retention-days: 14
 
-  # En develop y main deja la APK en el release "apk" para bajarla directo desde el teléfono:
+  # Solo en push a develop y main (no en PR ni en ejecuciones manuales) deja la APK en el release "apk":
   # https://github.com/<repo>/releases/download/apk/rito.apk
   publicar:
     name: Publicar enlace directo
     needs: apk
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
