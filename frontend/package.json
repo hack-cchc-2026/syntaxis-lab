@@ -11,12 +11,15 @@
   },
   "dependencies": {
     "@balkangraph/orgchart.js": "^9.3.28",
+    "@capacitor-community/speech-recognition": "^9.0.0",
+    "@capacitor/core": "^9.2.0",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
     "jspdf": "^2.5.2",
     "jspdf-autotable": "^3.8.4",
     "react": "18.3.1",
     "react-dom": "18.3.1",
+    "read-excel-file": "^9.3.29",
     "three": "^0.170.0"
   },
   "devDependencies": {

@@ -68,9 +68,13 @@ El repositorio trae `vercel.json`: compila `frontend/` y publica `api/llm.js` y 
 
 La clave vive solo en Vercel; el panel de IA de la versión publicada no acepta claves. Cualquiera con el enlace usa esa clave, así que conviene ponerle un límite de gasto en la consola de Anthropic.
 
+## Adjuntos y notas de voz
+
+En el chat del capataz y en "Pregúntale a la obra" se pueden adjuntar fotos, videos, PDF y planillas (.xlsx o .csv), y grabar notas de voz. Claude lee fotos y PDF, pero no escucha audio ni ve video: el video se manda como 4 cuadros, la planilla se convierte a texto en el navegador y la nota de voz se transcribe en el teléfono (dictado de Chrome en la web; reconocedor de voz del sistema en la APK). La versión publicada en Vercel acepta hasta 4,5 MB por mensaje.
+
 ## App Android (APK)
 
-`movil/` empaqueta la misma web con Capacitor. El workflow **APK Android** de GitHub Actions la compila; en develop y main la publica en el release `apk`, así que se baja directo desde el teléfono en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk`. La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK.
+`movil/` empaqueta la misma web con Capacitor, pero muestra solo a Rito para el capataz: el chat para marcar avances (fotos, videos, PDF, planillas y notas de voz) y sus tareas del día. Esa misma vista se ve en la web con `?capataz` (por ejemplo https://syntaxis-lab.vercel.app/?capataz). El workflow **APK Android** de GitHub Actions la compila; en develop y main la publica en el release `apk`, así que se baja directo desde el teléfono en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk`. La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK.
 
 Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci && npm run build`, luego `cd ../movil && npm ci && npm run android && cd android && ./gradlew assembleDebug`.
 

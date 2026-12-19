@@ -387,7 +387,8 @@ class LlmIn(BaseModel):
     system: str
     user: str
     history: list[dict] = []
-    images: list[str] = []  # JPEG en base64
+    images: list[str] = []  # JPEG en base64 (fotos y cuadros de video)
+    documents: list[dict] = []  # PDF en base64: {"nombre", "data"}
     max_tokens: int = 16000
 
 
@@ -397,8 +398,13 @@ def llm_stream(body: LlmIn):
     if not SETTINGS.has_key:
         raise HTTPException(400, "Sin API key: configúrala en el panel de IA o en .env.")
     content: list | str = body.user
-    if body.images:
-        content = [image_block(base64.b64decode(b)) for b in body.images[:4]] + [{"type": "text", "text": body.user}]
+    docs = [
+        {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": d["data"]},
+         **({"title": str(d["nombre"])[:200]} if d.get("nombre") else {})}
+        for d in body.documents[:2] if isinstance(d.get("data"), str) and d["data"]
+    ]
+    if body.images or docs:
+        content = docs + [image_block(base64.b64decode(b)) for b in body.images[:8]] + [{"type": "text", "text": body.user}]
     messages = [m for m in body.history if m.get("role") in ("user", "assistant")] + [{"role": "user", "content": content}]
 
     def gen():

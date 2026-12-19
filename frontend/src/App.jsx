@@ -6,9 +6,13 @@ import { avatar, CASCOS } from './avatar.js'
 import { POSES, RITO_LOGO, poseDe } from './rito.js'
 import { VARIABLES, PRESETS, escenario, tornado } from './whatif.js'
 import { api, clp, css, descargar, edpPdf, fecha, mm, num, pct, post, shortModel, stream } from './lib.js'
+import { ACEPTA, tipoDe } from './standalone/adjuntos.js'
+import { reloj, useNotaDeVoz, vozDisponible, vozTranscribe } from './voz.js'
 
-// Dentro de la app Android (Capacitor) el botón de foto abre directo la cámara
+// La app Android (Capacitor) es solo Rito para el capataz: una IA para marcar avances.
+// En la web se puede ver igual con ?capataz o compilando con VITE_SOLO_CAPATAZ=1.
 const NATIVA = Boolean(window.Capacitor?.isNativePlatform?.())
+const SOLO_CAPATAZ = NATIVA || import.meta.env.VITE_SOLO_CAPATAZ === '1' || new URLSearchParams(window.location.search).has('capataz')
 
 const Ctx = createContext(null)
 const useApp = () => useContext(Ctx)
@@ -32,6 +36,28 @@ const I = {
   gauge: 'M4 16a8 8 0 1 1 16 0M12 16l4-5M7 16h.01M17 16h.01',
   pin: 'M12 21s-6-5.5-6-11a6 6 0 1 1 12 0c0 5.5-6 11-6 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3M13 14h3M8 17h3',
+  clip: 'M20 11.5l-8.5 8.5a5 5 0 0 1-7-7L13 4.5a3.5 3.5 0 0 1 5 5L9.5 18a2 2 0 0 1-3-3L14 7.5',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6',
+  pdf: 'M7 3h7l4 4v14H7zM14 3v4h4M9.5 13h5M9.5 16.5h5',
+  video: 'M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5',
+  sheet: 'M4 4h16v16H4zM4 9.5h16M4 14.5h16M10 4v16',
+}
+const ICONO_ADJ = { foto: 'camera', video: 'video', pdf: 'pdf', planilla: 'sheet', texto: 'sheet', audio: 'mic' }
+
+/* ------------------------------------------------------------ adjuntos y notas de voz en los chats */
+function Adjuntos({ m }) {
+  return <>
+    {m.audio && <div className="nota-voz"><Icon n="mic" s={16} />{m.audio.url ? <audio controls preload="metadata" src={m.audio.url} aria-label="Nota de voz" /> : <b>Nota de voz · {reloj(m.audio.segundos)}</b>}
+      {m.audio.texto ? <small>“{m.audio.texto}”</small> : <small>No se pudo transcribir</small>}</div>}
+    {m.adjuntos?.length > 0 && <div className="adj">{m.adjuntos.map((a, i) => <span key={i} title={a.detalle}><Icon n={ICONO_ADJ[a.tipo] || 'clip'} s={14} />{a.nombre}</span>)}</div>}
+  </>
+}
+function PorEnviar({ files, setFiles }) {
+  if (!files.length) return null
+  return <div className="files">{files.map((f, i) => <span key={i}><Icon n={ICONO_ADJ[tipoDe(f)] || 'clip'} s={14} />{f.name}<button aria-label={`Quitar ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon n="x" s={12} /></button></span>)}</div>
+}
+function Grabando({ voz }) {
+  return <div className="grabando"><span className="sr-only" role="status">Grabando nota de voz</span><span className="rec" aria-hidden="true" /><b aria-hidden="true">{reloj(voz.segundos)}</b><span className="parcial">{voz.parcial || (vozTranscribe ? 'Te escucho…' : 'Grabando…')}</span></div>
 }
 const Icon = ({ n, s = 20 }) => (
   <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={I[n]} /></svg>
@@ -103,6 +129,13 @@ export default function App() {
   const cfg = s.settings
   const ctx = { s, run, runAgent, act, load, setRol }
 
+  if (SOLO_CAPATAZ) return (
+    <Ctx.Provider value={ctx}>
+      <AppCapataz err={err} setErr={setErr} />
+      <Lightbox />
+    </Ctx.Provider>
+  )
+
   return (
     <Ctx.Provider value={ctx}>
       <div className="app">
@@ -166,7 +199,7 @@ function Activity({ a }) {
     <div className="activity" role="status" aria-live="polite">
       <div className="act-h"><span className="pulse" /><b>{a.titulo}</b></div>
       <ul>{a.pasos.map((p, i) => <li key={i} className={i === a.pasos.length - 1 ? 'now' : 'done'}>{i === a.pasos.length - 1 ? <span className="spin" /> : <Icon n="check" s={14} />}<span>{p}</span></li>)}</ul>
-      {a.chars > 0 && <small className="muted">Claude está escribiendo… {a.chars} caracteres</small>}
+      {a.chars > 0 && <small className="muted">Rito está escribiendo… {a.chars} caracteres</small>}
     </div>
   )
 }
@@ -187,6 +220,7 @@ const RAPIDAS = [
   ['No pude avanzar', 'No pudimos avanzar hoy por '],
   ['Mando un protocolo', 'Mando el protocolo firmado de '],
   ['¿Qué hago hoy?', '¿Qué tareas me tocan hoy?'],
+  ['¿Cómo viene el clima?', '¿Cómo viene el clima hoy y mañana?'],
 ]
 
 function Capataz() {
@@ -215,14 +249,7 @@ function Capataz() {
         <div className="card">
           <div className="card-h"><h3>Tareas de hoy de {c.nombre}</h3>{c.turnos.length > 1 && <EntregaTurno c={c} tu={tu} />}</div>
           <p className="muted">{s.turnos[tu.id].nombre}, {s.turnos[tu.id].horario}. Toca una tarea para reportarla.</p>
-          <ul className="tasks">{tareas.map((t) => (
-            <li key={t.id}><button onClick={() => setDraft(`Terminé: ${t.etapa.toLowerCase()}, ${t.iwp_nombre}`)}>
-              <div className="t-top"><b>{t.etapa}</b><span>{pct(t.avance)}</span></div>
-              <small>{t.iwp_nombre}</small>
-              <Bar v={t.avance} />
-              <small className="muted">Evidencia: {t.evidencia_exigida.toLowerCase()}{t.bajo_techo ? ' · se puede hacer con lluvia' : ''}</small>
-            </button></li>))}</ul>
-          {tareas.length === 0 && <p className="muted">Sin tareas abiertas cerca de hoy.</p>}
+          <ListaTareas tareas={tareas} onElegir={(t) => setDraft(reporteDe(t))} />
         </div>
         <div className="card soft">
           <h3>Cómo funciona</h3>
@@ -234,6 +261,57 @@ function Capataz() {
           </ol>
         </div>
       </div>
+    </div>
+  )
+}
+
+const reporteDe = (t) => `Terminé: ${t.etapa.toLowerCase()}, ${t.iwp_nombre}`
+function ListaTareas({ tareas, onElegir }) {
+  return <>
+    <ul className="tasks">{tareas.map((t) => (
+      <li key={t.id}><button onClick={() => onElegir(t)}>
+        <div className="t-top"><b>{t.etapa}</b><span>{pct(t.avance)}</span></div>
+        <small>{t.iwp_nombre}</small>
+        <Bar v={t.avance} />
+        <small className="muted">Evidencia: {t.evidencia_exigida.toLowerCase()}{t.bajo_techo ? ' · se puede hacer con lluvia' : ''}</small>
+      </button></li>))}</ul>
+    {tareas.length === 0 && <p className="muted">Sin tareas abiertas cerca de hoy.</p>}
+  </>
+}
+
+// App del capataz (APK): solo el chat con Rito y sus tareas del día, sin montos ni otras vistas
+function AppCapataz({ err, setErr }) {
+  const { s, act } = useApp()
+  const [key, setKey] = useState('C1-D')
+  const [draft, setDraft] = useState('')
+  const [verTareas, setVerTareas] = useState(false)
+  const [crew, turno] = key.split('-')
+  const c = s.cuadrillas.find((x) => x.id === crew)
+  const tu = c.turnos.find((t) => t.id === turno) || c.turnos[0]
+  const tareas = s.tareas_hoy[c.id] || []
+  return (
+    <div className="solo">
+      <header className="solo-h">
+        <label className="solo-quien"><small>Reportas como</small>
+          <select id="sel-capataz" value={key} onChange={(e) => setKey(e.target.value)}>
+            {s.cuadrillas.flatMap((x) => x.turnos.map((t) => <option key={x.id + t.id} value={`${x.id}-${t.id}`}>{t.capataz} · {x.nombre} · {s.turnos[t.id].nombre.toLowerCase()}</option>))}
+          </select>
+        </label>
+        <button className={'btn' + (verTareas ? ' primary' : '')} aria-expanded={verTareas} aria-controls="solo-tareas" onClick={() => setVerTareas(!verTareas)}>
+          <Icon n="check" s={16} /> Tareas ({tareas.length})
+        </button>
+      </header>
+      {s.clima && <p className="solo-clima"><Icon n="rain" s={18} /><span><b>Hoy</b> {s.clima.hoy}. <b>Mañana</b> {s.clima.manana}.</span></p>}
+      {err && <div className="banner err" role="alert">{err}<button className="link" onClick={() => setErr('')}>Cerrar</button></div>}
+      {verTareas && (
+        <section id="solo-tareas" className="solo-tareas" aria-label="Tareas de hoy">
+          <div className="card-h"><h3>Tareas de hoy de {c.nombre}</h3>{c.turnos.length > 1 && <EntregaTurno c={c} tu={tu} />}</div>
+          <p className="muted">{s.turnos[tu.id].nombre}, {s.turnos[tu.id].horario}. Toca una tarea para reportarla.</p>
+          <ListaTareas tareas={tareas} onElegir={(t) => { setDraft(reporteDe(t)); setVerTareas(false) }} />
+        </section>
+      )}
+      <Phone c={c} tu={tu} chat={s.chats[`${c.id}-${tu.id}`]} draft={draft} setDraft={setDraft} />
+      {act && act.path !== '/api/evidencia' && <Activity a={act} />}
     </div>
   )
 }
@@ -268,6 +346,7 @@ function Phone({ c, tu, chat, draft, setDraft }) {
   const { s, runAgent, act, run } = useApp()
   const [files, setFiles] = useState([])
   const [muestras, setMuestras] = useState([])
+  const voz = useNotaDeVoz()
   const end = useRef(null)
   const input = useRef(null)
   const busy = act?.path === '/api/evidencia'
@@ -276,11 +355,14 @@ function Phone({ c, tu, chat, draft, setDraft }) {
   useEffect(() => { if (draft) input.current?.focus() }, [draft])
 
   const addSample = async (m) => { const b = await (await fetch(m.url)).blob(); setFiles((f) => [...f, new File([b], m.nombre + '.jpg', { type: 'image/jpeg' })]) }
-  const send = (texto = draft) => {
-    if (!texto && !files.length) return
+  const send = async (texto = draft) => {
+    const audio = voz.grabando ? await voz.terminar() : null
+    if (audio && !audio.texto && !texto && !files.length) { voz.setError('No te entendí. Graba de nuevo más cerca del teléfono o escribe el mensaje.'); return }
+    if (!texto && !files.length && !audio) return
     const fd = new FormData()
     fd.append('cuadrilla', c.id); fd.append('turno', tu.id); fd.append('texto', texto)
-    files.forEach((f) => fd.append('fotos', f))
+    files.forEach((f) => fd.append(tipoDe(f) === 'foto' ? 'fotos' : 'adjuntos', f))
+    if (audio) { fd.append('audio_texto', audio.texto); fd.append('audio_segundos', audio.segundos); fd.append('audio_url', audio.url) }
     setDraft(''); setFiles([])
     runAgent('El agente de terreno está revisando tu reporte', '/api/evidencia', fd)
   }
@@ -299,6 +381,7 @@ function Phone({ c, tu, chat, draft, setDraft }) {
           {m.de !== 'capataz' && <img className="rface" src={POSES[poseDe(m)].cara} alt="" title={POSES[poseDe(m)].titulo} />}
           <div className={'msg ' + (m.de === 'capataz' ? 'me' : 'bot') + (m.error ? ' bad' : '')}>
             {m.imagenes?.length > 0 && <div className="imgs">{m.imagenes.map((u, i) => <img key={i} src={u} alt="Foto enviada" onClick={() => verFoto(u)} />)}</div>}
+            <Adjuntos m={m} />
             {m.texto && <Md text={m.texto} />}
             {m.card && <TaskCard k={m.card} />}
             {m.cnc && <div className="cnc"><span className="tag warn"><Icon n="rain" s={14} /> Causa registrada: {m.cnc.causa}</span></div>}
@@ -315,12 +398,21 @@ function Phone({ c, tu, chat, draft, setDraft }) {
       </div>
       {last?.sugerencias?.length > 0 && !busy && <div className="quick sug">{last.sugerencias.map((q) => <button key={q} onClick={() => send(q)}>{q}</button>)}</div>}
       <div className="quick">{RAPIDAS.map(([l, t]) => <button key={l} onClick={() => (t.endsWith('?') ? send(t) : setDraft(t))}>{l}</button>)}</div>
-      {files.length > 0 && <div className="files">{files.map((f, i) => <span key={i}><Icon n="camera" s={14} />{f.name}<button aria-label="Quitar" onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon n="x" s={12} /></button></span>)}</div>}
+      <PorEnviar files={files} setFiles={setFiles} />
       <div className="samples"><span>Fotos de prueba</span>{muestras.map((m) => <button key={m.nombre} onClick={() => addSample(m)} title={m.nombre.replace(/-/g, ' ')}><img src={m.url} alt={m.nombre.replace(/-/g, ' ')} /></button>)}</div>
+      {voz.error && <p className="voz-error" role="alert">{voz.error}</p>}
       <div className="composer">
-        <label className="clip" title="Adjuntar foto"><Icon n="camera" /><input type="file" accept="image/*" multiple capture={NATIVA ? 'environment' : undefined} onChange={(e) => setFiles([...files, ...e.target.files])} /></label>
-        <input id="msg-capataz" ref={input} value={draft} placeholder="Escribe o elige una respuesta rápida" onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && send()} />
-        <button className="sendbtn" aria-label="Enviar" disabled={busy || (!draft && !files.length)} onClick={() => send()}><Icon n="send" /></button>
+        {voz.grabando ? <>
+          <button className="clip" aria-label="Descartar nota de voz" onClick={voz.cancelar}><Icon n="x" /></button>
+          <Grabando voz={voz} />
+        </> : <>
+          <label className="clip" title="Sacar foto"><Icon n="camera" /><input type="file" accept="image/*" capture="environment" aria-label="Sacar foto" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
+          <label className="clip" title="Adjuntar foto, video, PDF o Excel"><Icon n="clip" /><input type="file" accept={ACEPTA} multiple aria-label="Adjuntar archivos" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
+          <input id="msg-capataz" ref={input} value={draft} placeholder="Escribe un mensaje" onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && send()} />
+        </>}
+        {!voz.grabando && !draft && !files.length && vozDisponible
+          ? <button className="sendbtn" aria-label="Grabar nota de voz" disabled={busy} onClick={voz.grabar}><Icon n="mic" /></button>
+          : <button className="sendbtn" aria-label={voz.grabando ? 'Enviar nota de voz' : 'Enviar'} disabled={busy || (!draft && !files.length && !voz.grabando)} onClick={() => send()}><Icon n="send" /></button>}
       </div>
     </div>
   )
@@ -846,14 +938,20 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   const { s, runAgent, act } = useApp()
   const k = s.kpis
   const [q, setQ] = useState('')
+  const [files, setFiles] = useState([])
   const [live, setLive] = useState(null)
   const end = useRef(null)
+  const voz = useNotaDeVoz()
   const busy = act?.path === '/api/gerencia'
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [s.chat_gerencia.length, live])
   const ask = async (text) => {
-    if (!text || busy) return
-    setQ(''); setLive({ pregunta: text, texto: '' })
-    await runAgent('El agente de control de gestión está consultando', '/api/gerencia', { pregunta: text, rol }, (t) => setLive({ pregunta: text, texto: t }))
+    if (busy) return
+    const audio = voz.grabando ? await voz.terminar() : null
+    if (audio && !audio.texto && !text && !files.length) { voz.setError('No te entendí. Graba de nuevo más cerca del micrófono o escribe la pregunta.'); return }
+    if (!text && !files.length && !audio) return
+    const adjuntos = files, rotulo = text || audio?.texto || `${files.length} adjunto${files.length > 1 ? 's' : ''}`
+    setQ(''); setFiles([]); setLive({ pregunta: rotulo, texto: '' })
+    await runAgent('El agente de control de gestión está consultando', '/api/gerencia', { pregunta: text, rol, adjuntos, audio }, (t) => setLive({ pregunta: rotulo, texto: t }))
     setLive(null)
   }
   const ultimo = s.chat_gerencia.at(-1)
@@ -866,7 +964,9 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
       <div className="card-h"><h3>Pregúntale a la obra</h3>{flotante && <button className="btn icon sm" aria-label="Cerrar chat" onClick={onClose}><Icon n="x" s={16} /></button>}</div>
       <div className="gchat">
         {s.chat_gerencia.length === 0 && !live && <div className="gmsg assistant"><Md text={saludo} /></div>}
-        {s.chat_gerencia.map((m, i) => <div key={i} className={'gmsg ' + m.role}>{m.role === 'user' ? <p>{m.texto}</p> : <><Md text={m.texto} /><Meta meta={m.meta} /></>}</div>)}
+        {s.chat_gerencia.map((m, i) => <div key={i} className={'gmsg ' + m.role}>{m.role === 'user' ? <>
+          {m.imagenes?.length > 0 && <div className="imgs">{m.imagenes.map((u, j) => <img key={j} src={u} alt="Foto enviada" onClick={() => verFoto(u)} />)}</div>}
+          <Adjuntos m={m} />{m.texto && <p>{m.texto}</p>}</> : <><Md text={m.texto} /><Meta meta={m.meta} /></>}</div>)}
         {live && <>
           <div className="gmsg user"><p>{live.pregunta}</p></div>
           <div className="gmsg assistant">{live.texto ? <Md text={live.texto} /> : <div className="thinking"><div className="dots"><i /><i /><i /></div><small className="muted">{act?.pasos.at(-1) || 'Pensando…'}</small></div>}</div>
@@ -874,9 +974,19 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
         <div ref={end} />
       </div>
       <div className="quick sug">{sugerencias.map((x) => <button key={x} disabled={busy} onClick={() => ask(x)}>{x}</button>)}</div>
+      <PorEnviar files={files} setFiles={setFiles} />
+      {voz.error && <p className="voz-error" role="alert">{voz.error}</p>}
       <div className="composer">
-        <input id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
-        <button className="sendbtn" aria-label="Preguntar" disabled={!q || busy} onClick={() => ask(q)}><Icon n="send" /></button>
+        {voz.grabando ? <>
+          <button className="clip" aria-label="Descartar nota de voz" onClick={voz.cancelar}><Icon n="x" /></button>
+          <Grabando voz={voz} />
+        </> : <>
+          <label className="clip" title="Adjuntar foto, video, PDF o Excel"><Icon n="clip" /><input type="file" accept={ACEPTA} multiple aria-label="Adjuntar archivos" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
+          <input id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
+        </>}
+        {!voz.grabando && !q && !files.length && vozDisponible
+          ? <button className="sendbtn" aria-label="Grabar nota de voz" disabled={busy} onClick={voz.grabar}><Icon n="mic" /></button>
+          : <button className="sendbtn" aria-label={voz.grabando ? 'Enviar nota de voz' : 'Preguntar'} disabled={busy || (!q && !files.length && !voz.grabando)} onClick={() => ask(q)}><Icon n="send" /></button>}
       </div>
     </aside>
   )

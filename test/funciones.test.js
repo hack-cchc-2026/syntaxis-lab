@@ -10,11 +10,34 @@ let rechazarFallback = false
 
 const sse = (texto) =>
   [
-    ['message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 12, output_tokens: 1 } } }],
+    [
+      'message_start',
+      {
+        type: 'message_start',
+        message: {
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-opus-5-5',
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 12, output_tokens: 1 },
+        },
+      },
+    ],
     ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
-    ...texto.split(' ').map((p, i) => ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: (i ? ' ' : '') + p } }]),
+    ...texto
+      .split(' ')
+      .map((p, i) => [
+        'content_block_delta',
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: (i ? ' ' : '') + p } },
+      ]),
     ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-    ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 7 } }],
+    [
+      'message_delta',
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 7 } },
+    ],
     ['message_stop', { type: 'message_stop' }],
   ]
     .map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`)
@@ -29,7 +52,12 @@ before(async () => {
       pedidos.push({ url: req.url, headers: req.headers, cuerpo })
       if (rechazarFallback && cuerpo.fallbacks) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
-        return res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'fallbacks: not supported' } }))
+        return res.end(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'fallbacks: not supported' },
+          }),
+        )
       }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       res.end(sse('Hola desde la obra'))
@@ -49,11 +77,18 @@ const { GET, POST: guardar } = await import('../api/settings.js')
 const { POST: llm, OPTIONS } = await import('../api/llm.js')
 
 const pedir = (url, body, headers = {}) =>
-  new Request(`https://rito.example${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
+  new Request(`https://rito.example${url}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
 
 async function eventos(res) {
   const txt = await res.text()
-  return txt.split('\n\n').filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, '')))
+  return txt
+    .split('\n\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l.replace(/^data: /, '')))
 }
 
 test('settings nunca devuelve la clave y avisa que no guarda estado', async () => {
@@ -85,7 +120,9 @@ test('llm sin clave responde 400', async () => {
 })
 
 test('llm transmite el texto y termina con done y metadatos', async () => {
-  const r = await llm(pedir('/api/llm', { system: 'Eres Rito', user: 'Hola', images: ['AAAA'], model: 'claude-opus-5-5', effort: 'low' }))
+  const r = await llm(
+    pedir('/api/llm', { system: 'Eres Rito', user: 'Hola', images: ['AAAA'], model: 'claude-opus-5-5', effort: 'low' }),
+  )
   assert.equal(r.headers.get('content-type'), 'text/event-stream')
   const ev = await eventos(r)
   const fin = ev.at(-1)
@@ -102,6 +139,25 @@ test('llm transmite el texto y termina con done y metadatos', async () => {
   assert.match(headers['anthropic-beta'], /server-side-fallback-2026-07-01/)
 })
 
+test('llm manda los PDF como documentos antes de las fotos y el texto', async () => {
+  const docs = [
+    { nombre: 'protocolo.pdf', data: 'JVBERi0x' },
+    { nombre: 'b.pdf', data: 'JVBERi0y' },
+    { nombre: 'c.pdf', data: 'JVBERi0z' },
+  ]
+  const ev = await eventos(
+    await llm(pedir('/api/llm', { system: 's', user: 'Revisa', images: ['AAAA'], documents: docs })),
+  )
+  assert.equal(ev.at(-1).type, 'done')
+  const c = pedidos[0].cuerpo.messages.at(-1).content
+  assert.deepEqual(
+    c.map((b) => b.type),
+    ['document', 'document', 'image', 'text'],
+  )
+  assert.deepEqual(c[0].source, { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0x' })
+  assert.equal(c[0].title, 'protocolo.pdf')
+})
+
 test('llm reintenta sin fallback si la cuenta no lo acepta', async () => {
   rechazarFallback = true
   const ev = await eventos(await llm(pedir('/api/llm', { system: 's', user: 'u' })))
@@ -116,8 +172,12 @@ test('modelo desconocido cae al modelo por defecto', async () => {
 })
 
 test('CORS solo para la app Android y orígenes configurados', async () => {
-  const ok = OPTIONS(new Request('https://rito.example/api/llm', { method: 'OPTIONS', headers: { Origin: 'https://localhost' } }))
+  const ok = OPTIONS(
+    new Request('https://rito.example/api/llm', { method: 'OPTIONS', headers: { Origin: 'https://localhost' } }),
+  )
   assert.equal(ok.headers.get('access-control-allow-origin'), 'https://localhost')
-  const no = OPTIONS(new Request('https://rito.example/api/llm', { method: 'OPTIONS', headers: { Origin: 'https://otro.example' } }))
+  const no = OPTIONS(
+    new Request('https://rito.example/api/llm', { method: 'OPTIONS', headers: { Origin: 'https://otro.example' } }),
+  )
   assert.equal(no.headers.get('access-control-allow-origin'), null)
 })

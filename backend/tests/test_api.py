@@ -35,3 +35,23 @@ def test_sirve_la_app_y_archivos_de_la_raiz():
 def test_no_sale_de_la_carpeta_static():
     r = client.get("/..%2Fsecreto.txt")
     assert "no debe salir" not in r.text
+
+
+def test_llm_manda_pdf_como_documento(monkeypatch):
+    import app.main as M
+
+    visto = {}
+
+    def falso(system, messages, max_tokens):
+        visto["content"] = messages[-1]["content"]
+        yield ("done", "ok", {"modelo": "prueba"})
+
+    monkeypatch.setattr(M, "stream_text", falso)
+    monkeypatch.setattr(type(M.SETTINGS), "has_key", property(lambda self: True))
+    r = client.post("/api/llm", json={"system": "s", "user": "Revisa", "documents": [{"nombre": "protocolo.pdf", "data": "JVBERi0x"}]})
+    assert r.status_code == 200
+    assert '"type": "done"' in r.text
+    c = visto["content"]
+    assert [b["type"] for b in c] == ["document", "text"]
+    assert c[0]["source"]["media_type"] == "application/pdf"
+    assert c[0]["title"] == "protocolo.pdf"
