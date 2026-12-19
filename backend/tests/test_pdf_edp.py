@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.edp.pdf import _SoloArchivosPropios, html_del_edp, monto, numero
-from app.models import AvancePropuesto, Edp
+from app.models import AvancePropuesto, Edp, Iwp
 from tests.test_agente import _eventos, _reportar, capataz, sin_claude  # noqa: F401
 from tests.test_armado_edp import (  # noqa: F401
     CORTE_1,
@@ -87,12 +87,36 @@ def test_anexo_con_la_foto_del_reporte(cliente, db, obra, capataz, como) -> None
     _eventos(cliente, capataz["cabeceras"], creado["id"])
     avance = db.scalar(select(AvancePropuesto).where(AvancePropuesto.reporte_id == creado["id"]))
     avance.fecha = date(2026, 11, 20)
+    # El mismo reporte respalda también un segundo IWP de la partida.
+    otro = Iwp(
+        proyecto_id=pcs.id,
+        cwp_id=obra["iwp"].cwp_id,
+        partida_id=obra["partida"].id,
+        cuadrilla_id=obra["iwp"].cuadrilla_id,
+        codigo="IWP-112",
+        nombre="Marcos eje 5 a 8",
+        cantidad=D(50),
+    )
+    db.add(otro)
+    db.flush()
+    db.add(
+        AvancePropuesto(
+            proyecto_id=pcs.id,
+            iwp_id=otro.id,
+            sub_etapa_orden=1,
+            fecha=date(2026, 11, 20),
+            avance=D("0.2"),
+            reporte_id=creado["id"],
+            estado="validado",
+        )
+    )
     db.flush()
     jefe = como("oficina_tecnica")
     edp = _armar(cliente, jefe, obra["contrato"], CORTE_1).json()
 
     html = html_del_edp(db, db.get(Edp, edp["id"]))
     assert '<span class="codigo">E-01 · IWP-111</span> Marcos eje 1 a 4' in html
+    assert '<span class="codigo">E-01 · IWP-112</span> Marcos eje 5 a 8' in html
     assert html.count("<img ") == 1
     assert "Reportado el " in html
     assert cliente.get(f"/edp/{edp['id']}/pdf", headers=jefe).content.startswith(b"%PDF-")

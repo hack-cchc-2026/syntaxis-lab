@@ -88,13 +88,20 @@ class Foto:
 
 
 @dataclass
-class Respaldo:
-    """Un reporte de terreno del anexo: sus fotos y los avances que respalda en este EDP."""
+class IwpRespaldado:
+    """Un IWP que el reporte respalda: partida, código, nombre y avance por sub-etapa."""
 
     codigos: str
     nombre: str
-    reportado: str
     avances: list[str]
+
+
+@dataclass
+class Respaldo:
+    """Un reporte de terreno del anexo: sus fotos y cada IWP que respalda en este EDP."""
+
+    iwps: list[IwpRespaldado]
+    reportado: str
     fotos: list[Foto]
 
 
@@ -124,10 +131,9 @@ def _anexo(db: Session, edp: Edp) -> list[Respaldo]:
         for d in linea.detalle:
             if not d.get("fotos") or d.get("reporte_id") is None:
                 continue
-            g = grupos.setdefault(
-                d["reporte_id"], {"linea": linea.codigo, "iwp": d["iwp"], "avances": []}
-            )
-            g["avances"].append(f"{d['nombre']} {numero(Decimal(d['avance']) * 100, 1)} %")
+            iwps = grupos.setdefault(d["reporte_id"], {})
+            avances = iwps.setdefault((linea.codigo, d["iwp"]), [])
+            avances.append(f"{d['nombre']} {numero(Decimal(d['avance']) * 100, 1)} %")
     if not grupos:
         return []
     reportes = {r.id: r for r in db.scalars(select(Reporte).where(Reporte.id.in_(grupos)))}
@@ -135,34 +141,28 @@ def _anexo(db: Session, edp: Edp) -> list[Respaldo]:
         db.execute(
             select(Iwp.codigo, Iwp.nombre).where(
                 Iwp.proyecto_id == edp.proyecto_id,
-                Iwp.codigo.in_({g["iwp"] for g in grupos.values()}),
+                Iwp.codigo.in_({iwp for iwps in grupos.values() for _, iwp in iwps}),
             )
         ).all()
     )
     respaldos = []
-    for reporte_id, g in grupos.items():
+    for reporte_id, iwps in grupos.items():
         reporte = reportes.get(reporte_id)
         if reporte is None:
             continue
+        respaldados = [
+            IwpRespaldado(f"{linea} · {iwp}", nombres.get(iwp, ""), avances)
+            for (linea, iwp), avances in iwps.items()
+        ]
+        que = "; ".join(f"{i.codigos} {i.nombre}".strip() for i in respaldados)
         fotos = [a for a in reporte.adjuntos if a.tipo == TipoAdjunto.FOTO]
-        codigos = f"{g['linea']} · {g['iwp']}"
-        nombre = nombres.get(g["iwp"], "")
         cuando = reporte.recibido_en.astimezone(CHILE).strftime("%d-%m-%Y %H:%M")
         lista = []
         for n, a in enumerate(fotos, 1):
             ruta = (base / a.ruta).resolve()
             valida = ruta.is_relative_to(base) and ruta.is_file()
-            alt = f"{codigos} {nombre}, foto {n} de {len(fotos)}"
-            lista.append(Foto(ruta if valida else None, alt))
-        respaldos.append(
-            Respaldo(
-                codigos=codigos,
-                nombre=nombre,
-                reportado=f"Reportado el {cuando}",
-                avances=g["avances"],
-                fotos=lista,
-            )
-        )
+            lista.append(Foto(ruta if valida else None, f"{que}, foto {n} de {len(fotos)}"))
+        respaldos.append(Respaldo(respaldados, f"Reportado el {cuando}", lista))
     return respaldos
 
 

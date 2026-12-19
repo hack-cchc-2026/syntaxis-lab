@@ -129,8 +129,11 @@
     <figure>
       {% if f.ruta %}<img src="{{ f.ruta.as_uri() }}" alt="{{ f.alt }}">{% else %}<div class="sin-foto">Foto no disponible</div>{% endif %}
       <figcaption>
-        <strong><span class="codigo">{{ r.codigos }}</span> {{ r.nombre }}</strong>{% if r.fotos | length > 1 %} <span class="tenue">({{ loop.index }} de {{ r.fotos | length }})</span>{% endif %}
-        <span>{{ r.avances | join(" · ") }}</span>
+        {% if r.fotos | length > 1 %}<span class="tenue">Foto {{ loop.index }} de {{ r.fotos | length }}</span>{% endif %}
+        {% for i in r.iwps %}
+        <strong><span class="codigo">{{ i.codigos }}</span> {{ i.nombre }}</strong>
+        <span>{{ i.avances | join(" · ") }}</span>
+        {% endfor %}
         <span class="tenue">{{ r.reportado }}</span>
       </figcaption>
     </figure>
