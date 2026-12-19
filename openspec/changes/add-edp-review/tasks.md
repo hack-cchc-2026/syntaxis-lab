@@ -12,17 +12,21 @@
 
 ## 2. Agente de terreno
 
-- [ ] 2.1 `POST /reportes` (multipart, id idempotente) y `GET /hoy` por usuario y turno; pruebas
-- [ ] 2.2 Agente con Claude (tool use, salida JSON validada): contexto, avance propuesto, confianza, evidencia faltante, causa y alternativas; modo simulado sin key; pruebas con reportes sintéticos
-- [ ] 2.3 SSE `GET /reportes/{id}/eventos` con eventos paso/texto/resultado/error; verificar con curl
+- [x] 2.1 `POST /reportes` (multipart, id idempotente) y `GET /hoy` por usuario y turno; pruebas
+  - `POST /proyectos/{id}/reportes` (texto y hasta 4 fotos de 5 MB; el mismo `id_cliente` devuelve el mismo reporte), `GET /proyectos/{id}/hoy` (cuadrilla, turno y tareas sin precios) y `GET /evidencia/{id}`. Migración `0006` (causa y resultado del agente en el reporte). Pantalla "Mi turno" en la web, portada del capataz. Pruebas en `tests/test_agente.py`.
+- [x] 2.2 Agente con Claude (tool use, salida JSON validada): contexto, avance propuesto, confianza, evidencia faltante, causa y alternativas; modo simulado sin key; pruebas con reportes sintéticos
+  - `app/agente/`: contexto de la cuadrilla sin precios, Claude con salida estructurada por esquema JSON (Opus 5.5 no acepta forzar una herramienta), validación en código (no retrocede, no inventa IWP ni causas) y modo por reglas sin `ANTHROPIC_API_KEY`, que también responde si Claude falla. Probado con Claude simulado en las pruebas; con la key real falta probarlo en vivo.
+- [x] 2.3 SSE `GET /reportes/{id}/eventos` con eventos paso/texto/resultado/error; verificar con curl
+  - El reporte se procesa en segundo plano al recibirlo; los eventos salen de un búfer, con latidos cada 10 s, y se pueden volver a pedir. Verificado con curl contra el servidor local y en Chrome.
 - [ ] 2.4 Transcripción de audio; verificar con un audio sintético
-- [ ] 2.5 Filtro sin montos para el rol capataz; prueba que falla si aparece una cifra en pesos en respuestas a capataces
+- [x] 2.5 Filtro sin montos para el rol capataz; prueba que falla si aparece una cifra en pesos en respuestas a capataces
+  - El contexto que recibe el modelo no trae precios; la respuesta al capataz pasa por una lista blanca de campos y `sin_montos` borra frases con cifras de dinero o palabras de pago. Prueba `test_respuesta_al_capataz_nunca_trae_montos` con un modelo que intenta filtrar montos.
 
 ## 3. Revisión, PDF y mandante
 
-- [ ] 3.1 Bandeja de revisión web (en la dirección elegida) con evidencia, explicación y acciones; validar en lote; verificar escenario "Revisión enfocada"
+- [x] 3.1 Bandeja de revisión web (en la dirección elegida) con evidencia, explicación y acciones; validar en lote; verificar escenario "Revisión enfocada"
   - Hecho (19 dic): pantalla "Estado de pago" con bandeja "Por revisar", explicación del agente, validar / validar parcial / pedir respaldo / observar, validar en lote, volver a armar y envío con confirmación. Escenario "Revisión enfocada" verificado en Chrome (e2e: 4 partidas por revisar, el resto en lote). Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-estado-de-pago.md.
-  - Falta: miniaturas de la evidencia (depende de 2.1); hoy muestra "Sin fotos en este reporte".
+  - Miniaturas de las fotos del capataz en el panel de cada avance, solo para quien revisa; el mandante no las recibe. Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-mi-turno.md.
 - [ ] 3.2 PDF del EDP con anexo fotográfico (WeasyPrint); verificar que se abre y coincide con los montos de la pantalla
 - [ ] 3.3 Portal del mandante con decisiones por partida y aprobación total; verificar con usuario mandante sintético que no ve otros contratos
 - [ ] 3.4 Memoria de observaciones del mandante y marca de riesgo en el siguiente EDP; prueba con el caso del protocolo

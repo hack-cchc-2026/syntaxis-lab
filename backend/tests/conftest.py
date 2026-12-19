@@ -8,6 +8,7 @@ Cada prueba corre dentro de una transacción que se deshace al final.
 import os
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from alembic import command
 from app.auth import VerificadorJWT, obtener_verificador
-from app.db import get_db
+from app.db import get_abrir_sesion, get_db
 from app.main import create_app
 from app.models import Perfil, Persona, Proyecto
 from app.seed import sembrar_roles_y_permisos
@@ -77,6 +78,8 @@ def clave_privada() -> ec.EllipticCurvePrivateKey:
 def app(db: Session, clave_privada: ec.EllipticCurvePrivateKey) -> FastAPI:
     aplicacion = create_app()
     aplicacion.dependency_overrides[get_db] = lambda: db
+    # El SSE abre su propia sesión; en las pruebas usa la de la transacción de la prueba.
+    aplicacion.dependency_overrides[get_abrir_sesion] = lambda: lambda: nullcontext(db)
     aplicacion.dependency_overrides[obtener_verificador] = lambda: VerificadorJWT(
         issuer=ISSUER, clave_publica=clave_privada.public_key()
     )

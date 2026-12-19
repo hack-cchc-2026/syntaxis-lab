@@ -15,6 +15,10 @@ services:
       SUPABASE_URL: ${DOCKER_SUPABASE_URL:-http://host.docker.internal:54321}
       # Los tokens los firma Supabase con su URL pública, no con la que ve el contenedor.
       SUPABASE_JWT_ISSUER: ${DOCKER_SUPABASE_JWT_ISSUER:-http://127.0.0.1:54321/auth/v1}
+      # Fotos de los reportes de terreno en un volumen: sobreviven a recrear el contenedor.
+      EVIDENCIA_DIR: /data/evidencia
+    volumes:
+      - evidencia:/data/evidencia
     extra_hosts:
       - "host.docker.internal:host-gateway"
     command: >
@@ -24,3 +28,6 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+volumes:
+  evidencia:

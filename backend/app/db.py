@@ -1,6 +1,7 @@
 """Conexión a Postgres y base declarativa de SQLAlchemy."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 
 from sqlalchemy import MetaData, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -29,3 +30,11 @@ def get_db() -> Iterator[Session]:
     """Dependencia de FastAPI: una sesión por request."""
     with SessionLocal() as session:
         yield session
+
+
+AbrirSesion = Callable[[], AbstractContextManager[Session]]
+
+
+def get_abrir_sesion() -> AbrirSesion:
+    """Dependencia para trabajo que sigue después de responder (SSE): abre su propia sesión."""
+    return SessionLocal

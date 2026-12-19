@@ -23,3 +23,6 @@ build/
 .pytest_cache/
 
 .DS_Store
+
+# Fotos de los reportes de terreno guardadas en local
+backend/evidencia/

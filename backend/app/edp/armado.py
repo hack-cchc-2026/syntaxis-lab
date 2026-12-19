@@ -158,6 +158,11 @@ def _detalle_json(d: DetalleSubEtapa, avance: AvancePropuesto | None) -> dict[st
             "explicacion": avance.explicacion,
             "comentario": avance.comentario,
             "reporte_id": avance.reporte_id,
+            "fotos": [
+                a.id
+                for a in (avance.reporte.adjuntos if avance.reporte else [])
+                if a.tipo == "foto"
+            ],
         }
     return datos
 

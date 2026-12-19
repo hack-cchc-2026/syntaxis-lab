@@ -81,3 +81,63 @@ export function mensajeDeError(error: unknown): string {
   }
   return 'No pudimos completar la acción. Revisa tu conexión e intenta de nuevo.'
 }
+
+async function autorizacion(): Promise<Record<string, string>> {
+  const sesion = supabase ? (await supabase.auth.getSession()).data.session : null
+  return sesion ? { Authorization: `Bearer ${sesion.access_token}` } : {}
+}
+
+async function revisar(respuesta: Response): Promise<Response> {
+  if (respuesta.ok) return respuesta
+  const error = await respuesta.json().catch(() => null)
+  if (respuesta.status === 401) await supabase?.auth.signOut({ scope: 'local' })
+  throw new ErrorApi(respuesta.status, error?.detail ?? null)
+}
+
+/** POST multipart (por ejemplo, un reporte con fotos). */
+export async function apiFormulario<T>(ruta: string, formulario: FormData): Promise<T> {
+  const respuesta = await fetch(`${API_URL}${ruta}`, {
+    method: 'POST',
+    headers: await autorizacion(),
+    body: formulario,
+    // Con mala señal no queda girando para siempre: a los 60 s avisa y se puede reintentar.
+    signal: AbortSignal.timeout(60_000),
+  })
+  return (await (await revisar(respuesta)).json()) as T
+}
+
+/** Archivo protegido (una foto de evidencia) como URL local para <img>. */
+export async function apiArchivo(ruta: string, signal?: AbortSignal): Promise<string> {
+  const respuesta = await fetch(`${API_URL}${ruta}`, { headers: await autorizacion(), signal })
+  return URL.createObjectURL(await (await revisar(respuesta)).blob())
+}
+
+/** Lee un text/event-stream con el token de la sesión; EventSource no permite cabeceras. */
+export async function escucharEventos(
+  ruta: string,
+  alRecibir: (tipo: string, datos: unknown) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const respuesta = await revisar(
+    await fetch(`${API_URL}${ruta}`, { headers: await autorizacion(), signal }),
+  )
+  if (!respuesta.body) return
+  const lector = respuesta.body.pipeThrough(new TextDecoderStream()).getReader()
+  let pendiente = ''
+  for (;;) {
+    const { value, done } = await lector.read()
+    if (done) break
+    pendiente += value
+    const bloques = pendiente.split('\n\n')
+    pendiente = bloques.pop() ?? ''
+    for (const bloque of bloques) {
+      let tipo = 'message'
+      let datos = ''
+      for (const linea of bloque.split('\n')) {
+        if (linea.startsWith('event: ')) tipo = linea.slice(7)
+        else if (linea.startsWith('data: ')) datos += linea.slice(6)
+      }
+      alRecibir(tipo, datos ? JSON.parse(datos) : null)
+    }
+  }
+}

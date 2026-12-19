@@ -539,6 +539,11 @@ class Reporte(Base):
     # Respuesta del agente al capataz; nunca lleva montos (RF-MOV-11).
     respuesta: Mapped[str | None] = mapped_column(Text)
     estado: Mapped[str] = mapped_column(String(20), server_default="recibido")
+    causa_no_avance_id: Mapped[int | None] = mapped_column(
+        ForeignKey("causa_no_avance.id", ondelete="SET NULL")
+    )
+    # Salida validada del agente: avances, evidencia faltante y alternativas. Nunca montos.
+    resultado: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant)
     recibido_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -588,6 +593,8 @@ class AvancePropuesto(Base):
     # Orden de la sub-etapa en la BMP de la partida del IWP.
     sub_etapa_orden: Mapped[int] = mapped_column(SmallInteger)
     reporte_id: Mapped[int | None] = mapped_column(ForeignKey("reporte.id", ondelete="SET NULL"))
+    # Para mostrar a oficina técnica las fotos del reporte que respalda el avance.
+    reporte: Mapped["Reporte | None"] = relationship(lazy="select")
     fecha: Mapped[date] = mapped_column(Date)
     avance: Mapped[Decimal] = mapped_column(Fraccion)
     confianza: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))

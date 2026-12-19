@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.agente import rutas as agente_rutas
 from app.config import get_settings
 from app.db import engine
 from app.edp import rutas as edp_rutas
@@ -46,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(rutas.router)
     app.include_router(bmp.router)
     app.include_router(edp_rutas.router)
+    app.include_router(agente_rutas.router)
     return app
 
 
