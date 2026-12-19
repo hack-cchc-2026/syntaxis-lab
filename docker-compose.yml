@@ -1,33 +1,13 @@
-# Backend en Docker. Postgres, Auth y Storage los levanta Supabase local aparte:
-#   npx supabase start      (desde la raíz del repo, usa supabase/config.jsonc)
-#   docker compose up --build
-# El contenedor llega a Supabase del equipo anfitrión por host.docker.internal.
+name: rito
 services:
-  backend:
-    build: ./backend
+  rito:
+    build: .
     ports:
-      - "8000:8000"
-    env_file:
-      - path: ./backend/.env
-        required: false
+      # Puerto local: 8000 por defecto. Si está ocupado: RITO_PORT=8080 docker compose up --build
+      - "${RITO_PORT:-8000}:8000"
     environment:
-      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://postgres:postgres@host.docker.internal:54322/postgres}
-      SUPABASE_URL: ${DOCKER_SUPABASE_URL:-http://host.docker.internal:54321}
-      # Los tokens los firma Supabase con su URL pública, no con la que ve el contenedor.
-      SUPABASE_JWT_ISSUER: ${DOCKER_SUPABASE_JWT_ISSUER:-http://127.0.0.1:54321/auth/v1}
-      # Fotos de los reportes de terreno en un volumen: sobreviven a recrear el contenedor.
-      EVIDENCIA_DIR: /data/evidencia
-    volumes:
-      - evidencia:/data/evidencia
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    command: >
-      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-
-volumes:
-  evidencia:
+      # Opcional: si existe un archivo .env (no versionado) con ANTHROPIC_API_KEY, se usa.
+      # Si no, la key se ingresa desde el panel de la IA y queda solo en memoria.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - EDP_MODEL=${EDP_MODEL:-claude-opus-5-5}
+      - EDP_EFFORT=${EDP_EFFORT:-medium}

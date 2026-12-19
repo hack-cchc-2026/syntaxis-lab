@@ -1,18 +1,15 @@
 {
-  "name": "syntaxis-lab",
+  "name": "rito-funciones",
   "private": true,
-  "description": "EDP 0 HH: monorepo de la web, la app Android y el código compartido",
-  "packageManager": "pnpm@10.28.0",
+  "type": "module",
+  "description": "Funciones de Vercel de Rito (puente a Claude). La web está en frontend/ y la app Android en movil/.",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "tokens": "node scripts/tokens.mjs",
-    "dev:web": "pnpm --filter web dev",
-    "dev:mobile": "pnpm --filter mobile start",
-    "lint": "pnpm -r lint",
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r --if-present test",
-    "build:web": "pnpm --filter web build"
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
   }
 }

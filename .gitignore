@@ -10,10 +10,13 @@ __pycache__/
 *.pyc
 .venv/
 dist/
+dist-standalone/
 build/
 *.tsbuildinfo
-.expo/
 *.apk
+
+# Proyecto Android generado por Capacitor (se crea con npm run android en movil/)
+movil/android/
 
 # Los temas generados desde design/tokens.json sí se versionan
 !design/build/
@@ -23,6 +26,3 @@ build/
 .pytest_cache/
 
 .DS_Store
-
-# Fotos de los reportes de terreno guardadas en local
-backend/evidencia/

@@ -2,6 +2,8 @@
 
 Documento de requisitos de producto. Versión 0.1, 19 de diciembre de 2026. Equipo Syntaxis Lab, Hack CChC 2026.
 
+> **Estado (19 dic 2026):** la demo implementa un subconjunto de este documento sobre Rito local, sin base de datos ni login. Ver [ADR 0004](adr/0004-demo-rito-local.md).
+
 > Todos los datos de ejemplo de este repositorio son sintéticos (obra ficticia "Planta Concentradora Sur"). Nunca se versionan nombres, códigos, montos ni documentos reales de clientes o mandantes.
 
 ## 1. Visión
