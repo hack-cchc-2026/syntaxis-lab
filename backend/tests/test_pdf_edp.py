@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app.edp.pdf import _SoloArchivosPropios, html_del_edp, monto, numero
+from app.edp import pdf
+from app.edp.pdf import html_del_edp, lector_seguro, monto, numero
 from app.models import AvancePropuesto, Edp, Iwp
 from tests.test_agente import _eventos, _reportar, capataz, sin_claude  # noqa: F401
 from tests.test_armado_edp import (  # noqa: F401
@@ -126,8 +127,25 @@ def test_el_pdf_no_lee_archivos_fuera_de_sus_carpetas(tmp_path: Path) -> None:
     permitida = tmp_path / "permitida"
     permitida.mkdir()
     (tmp_path / "secreto.txt").write_text("no")
-    lector = _SoloArchivosPropios([permitida])
+    lector = lector_seguro([permitida])
     with pytest.raises(ValueError, match="no permitido"):
         lector.fetch((tmp_path / "secreto.txt").as_uri())
     with pytest.raises(ValueError):
         lector.fetch("http://ejemplo.invalid/x.png")
+
+
+def test_ruta_de_url_file_decodifica_espacios() -> None:
+    assert pdf._ruta_de("file:///tmp/con%20espacio/a.png") == Path("/tmp/con espacio/a.png")
+
+
+def test_sin_pango_la_api_responde_503(cliente, ot, obra, db, monkeypatch) -> None:  # noqa: F811
+    _avance(db, obra, 1, date(2026, 11, 20), "0.5")
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+
+    def sin_pango():  # noqa: ANN202
+        raise pdf.PdfNoDisponible("Este equipo no tiene las librerías Pango")
+
+    monkeypatch.setattr(pdf, "_weasyprint", sin_pango)
+    respuesta = cliente.get(f"/edp/{edp['id']}/pdf", headers=ot)
+    assert respuesta.status_code == 503
+    assert "Pango" in respuesta.json()["detail"]
