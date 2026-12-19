@@ -239,8 +239,11 @@ function Meta({ meta }) {
   return <span className="meta"><Icon n="spark" s={12} /> {shortModel(meta.modelo)} · {meta.esfuerzo} · {meta.segundos} s</span>
 }
 
-function Bar({ v, prog, big }) {
-  return <div className={'bar' + (big ? ' big' : '')}><div className="fill" style={{ width: css(v) }} />{prog > 0 && <div className="mark" style={{ left: css(prog) }} title={`programado ${pct(prog)}`} />}</div>
+// ¿Lo reportado por el capataz se ve distinto de lo validado? (comparando lo que se muestra, ya redondeado)
+const porValidar = (rep, val) => rep != null && pct(rep) !== pct(val)
+// rep: avance reportado por el capataz que espera validación (se dibuja detrás, en ámbar)
+function Bar({ v, prog, big, rep }) {
+  return <div className={'bar' + (big ? ' big' : '')}>{rep > v && <div className="fill rep" style={{ width: css(rep) }} />}<div className="fill" style={{ width: css(v) }} />{prog > 0 && <div className="mark" style={{ left: css(prog) }} title={`programado ${pct(prog)}`} />}</div>
 }
 
 /* ============================================================ CAPATAZ */
@@ -868,6 +871,23 @@ function Planificacion() {
   const [rafs, setRafs] = useState({})
   const [revTxt, setRevTxt] = useState('')
   const fileRef = useRef(null)
+  // Actividades cuyo avance acaba de cambiar (llega en vivo desde el teléfono del capataz): se resaltan unos segundos
+  const previo = useRef(null)
+  const [recientes, setRecientes] = useState([])
+  useEffect(() => {
+    const ahora = Object.fromEntries(Object.entries(s.rollup.iwp).map(([k, v]) => [k, `${v.fisico}|${v.reportado}`]))
+    if (previo.current) {
+      const cambiadas = Object.keys(ahora).filter((k) => previo.current[k] !== ahora[k])
+      if (cambiadas.length) setRecientes(cambiadas)
+    }
+    previo.current = ahora
+  }, [s.rollup])
+  useEffect(() => {
+    if (!recientes.length) return
+    const t = setTimeout(() => setRecientes([]), 5000)
+    return () => clearTimeout(t)
+  }, [recientes])
+  const pr = s.rollup.proyecto
   const bajarXer = async (path) => { const r = await api(path); await descargar(new Blob([r.texto], { type: 'application/octet-stream' }), r.nombre) }
   const importar = (texto, nombre) => runAgent('El agente de planificación está leyendo el .xer', '/api/plan/importar', { texto, nombre })
   const onFile = async (e) => { const f = e.target.files[0]; if (!f) return; importar(await f.text(), f.name); e.target.value = '' }
@@ -886,6 +906,7 @@ function Planificacion() {
           <span className="tag ok">PBC rev. {p.pbc.revision}</span>
           <b>{p.actividades.length} actividades P6 → {s.steps.length} steps</b>
           <small className="muted">{p.pbc.software} · {p.pbc.nivel} · aprobado {fecha(p.pbc.aprobado)}</small>
+          <small className="plan-vivo">Avance físico <b>{pct(pr.reportado)}</b>{porValidar(pr.reportado, pr.fisico) && <> · validado {pct(pr.fisico)}</>} · programado {pct(pr.programado)}. Se actualiza en vivo con lo que reporta el capataz.</small>
         </div>
         <div className="row-btns">
           <button className="btn primary" onClick={() => importar('', 'PBC rev. C (ejemplo).xer')}><Icon n="spark" s={16} /> Importar revisión C de ejemplo</button>
@@ -921,7 +942,7 @@ function Planificacion() {
 
       {tab === 'cadena' && (
         <div className="card">
-          <p className="muted">Toca una actividad para ver cómo se baja a steps, cuánto pesa cada uno en avance físico y en pago, y qué evidencia pide el mandante.</p>
+          <p className="muted">Toca una actividad para ver cómo se baja a steps, cuánto pesa cada uno en avance físico y en pago, y qué evidencia pide el mandante. El porcentaje incluye lo que reportó el capataz; en ámbar, lo que aún espera validación del supervisor.</p>
           <div className="acts">{p.cwps.map((c) => {
             const acts = p.actividades.filter((a) => a.cwp === c.id)
             return acts.length > 0 && (
@@ -931,12 +952,16 @@ function Planificacion() {
                   const ss = s.steps.filter((x) => x.iwp === a.iwp), r = s.rollup.iwp[a.iwp]
                   const open = abierta === a.iwp
                   return (
-                    <div key={a.iwp} className={'act' + (open ? ' open' : '')}>
+                    <div key={a.iwp} className={'act' + (open ? ' open' : '') + (recientes.includes(a.iwp) ? ' vivo' : '')}>
                       <button className="act-h" onClick={() => setAbierta(open ? null : a.iwp)}>
                         <span className="code">{a.codigo}</span>
                         <span className="act-n"><b>{a.nombre}</b><small>{a.iwp} · {a.raf} · {num(a.cantidad)} {s.partidas.find((x) => x.codigo === a.raf)?.unidad} · {fecha(a.inicio)} a {fecha(a.fin)}</small></span>
                         {a.fuera_pbc && <span className="tag warn">Fuera del PBC</span>}
-                        <span className="act-p">{pct(r?.fisico)}</span>
+                        <span className="act-p">
+                          <b>{pct(r?.reportado ?? r?.fisico)}</b>
+                          {porValidar(r?.reportado, r?.fisico) && <small>validado {pct(r.fisico)}</small>}
+                          <Bar v={r?.fisico} rep={r?.reportado} />
+                        </span>
                       </button>
                       {open && (
                         <table className="tbl steps stack">
@@ -944,7 +969,7 @@ function Planificacion() {
                           <tbody>{ss.map((x) => {
                             const valor = a.cantidad * (s.partidas.find((q) => q.codigo === x.partida)?.precio || 0) * x.credito_pct / 100
                             return (
-                              <tr key={x.id}><td><b>{x.etapa}</b><br /><small className="muted">{x.id}</small></td><td>{x.sub}</td><td>{x.peso_hh}%</td><td>{x.credito_pct}%</td><td><small>{x.evidencia_exigida}</small></td><td><small>{fecha(x.inicio)} a {fecha(x.fin)}</small></td><td><Bar v={x.avance} /><small>{pct(x.avance)}</small></td><td>{mm(valor)}</td></tr>)
+                              <tr key={x.id}><td><b>{x.etapa}</b><br /><small className="muted">{x.id}</small></td><td>{x.sub}</td><td>{x.peso_hh}%</td><td>{x.credito_pct}%</td><td><small>{x.evidencia_exigida}</small></td><td><small>{fecha(x.inicio)} a {fecha(x.fin)}</small></td><td><Bar v={x.avance} rep={x.reportado} /><small>{pct(x.reportado ?? x.avance)}{porValidar(x.reportado, x.avance) && ` · validado ${pct(x.avance)}`}</small></td><td>{mm(valor)}</td></tr>)
                           })}</tbody>
                         </table>
                       )}
@@ -968,7 +993,7 @@ function Planificacion() {
               {w.items.map((i) => (
                 <div key={i.id} className={'tri-i' + (i.restricciones.length ? ' r' : '')}>
                   <b>{i.nombre}</b>
-                  <small className="muted">{s.cuadrillas.find((c) => c.id === i.cuadrilla)?.nombre} · {i.sub} · {pct(i.avance)}</small>
+                  <small className="muted">{s.cuadrillas.find((c) => c.id === i.cuadrilla)?.nombre} · {i.sub} · {pct(i.reportado ?? i.avance)}{porValidar(i.reportado, i.avance) && ` (validado ${pct(i.avance)})`}</small>
                   {i.restricciones.map((r, j) => <small key={j} className="rx">{r}</small>)}
                 </div>))}
             </div>))}</div>
