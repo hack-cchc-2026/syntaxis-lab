@@ -133,8 +133,8 @@ const GUIA = [
 ]
 // Demo 2: el avance está completo y lo que falta son documentos
 const GUIA_DOCS = [
-  ['ot', 'Pídele a Rito que consiga los documentos', 'Busca primero en lo que ya llegó y pide el resto al capataz del turno, con un borrador para firmar.'],
-  ['capataz', 'Responde el pedido como Ana Muñoz o Pedro Soto', 'Toca "Mandar foto o PDF" en el mensaje de Rito: lo revisa y cierra el pedido.'],
+  ['ot', 'Pídele a Rito que consiga los documentos', 'Busca primero en lo que ya llegó y le pide el resto a Pedro Soto, con un borrador para firmar.'],
+  ['capataz', 'Responde el pedido como Pedro Soto', 'Toca "Mandar foto o PDF" en el mensaje de Rito: lo revisa y cierra el pedido.'],
   ['ot', 'Haz seguimiento y descarga la carpeta', 'Si algo no llega, Rito recuerda y escala. Con todo listo, baja el .zip.'],
   ['mandante', 'Aprueba, observa y descarga la carpeta', 'Cada decisión queda trazada por partida.'],
   ['gerencia', 'Pregunta cuánto facturamos', 'La respuesta llega en vivo y dice de dónde sale cada cifra.'],
@@ -194,7 +194,7 @@ export default function App() {
           </button>
           {s.escenarios && <label className="demo-esc"><small>Escenario de la demo</small>
             <select value={s.escenario} onChange={(e) => run(() => post('/api/escenario', { id: e.target.value }))}>
-              {Object.entries(s.escenarios).map(([id, x]) => <option key={id} value={id}>{x.nombre}</option>)}
+              {Object.entries(s.escenarios).map(([id, x]) => <option key={id} value={id}>{x.nombre} · {x.capataz_nombre}</option>)}
             </select>
             <small>{s.escenarios[s.escenario].detalle}</small>
           </label>}
@@ -305,7 +305,7 @@ function Capataz() {
           <span className="avatar">{tu.capataz.split(' ').map((x) => x[0]).join('')}</span>
           <div><small className="muted">Estás reportando como</small>
             <select id="sel-capataz" value={key} onChange={(e) => setKey(e.target.value)}>
-              {s.cuadrillas.flatMap((x) => x.turnos.map((t) => <option key={x.id + t.id} value={`${x.id}-${t.id}`}>{t.capataz} · {x.nombre} · {s.turnos[t.id].nombre.toLowerCase()}</option>))}
+              {opcionesCapataz(s)}
             </select>
           </div>
           <button className="btn sm" aria-pressed={enfocado} aria-controls="cap-detalle" onClick={alternar}
@@ -353,7 +353,7 @@ function ListaTareas({ tareas, onElegir }) {
 
 // App del capataz (APK): solo el chat con Rito y sus tareas del día, sin montos ni otras vistas
 function AppCapataz({ err, setErr }) {
-  const { s, act, run } = useApp()
+  const { s, act } = useApp()
   const [key, setKey] = useCapatazElegido(s)
   useAvisosCapataz(key, setKey)
   const [draft, setDraft] = useState('')
@@ -367,26 +367,20 @@ function AppCapataz({ err, setErr }) {
       <header className="solo-h">
         <label className="solo-quien"><small>Reportas como</small>
           <select id="sel-capataz" value={key} onChange={(e) => setKey(e.target.value)}>
-            {s.cuadrillas.flatMap((x) => x.turnos.map((t) => <option key={x.id + t.id} value={`${x.id}-${t.id}`}>{t.capataz} · {x.nombre} · {s.turnos[t.id].nombre.toLowerCase()}</option>))}
+            {opcionesCapataz(s)}
           </select>
         </label>
         <button className={'btn' + (verTareas ? ' primary' : '')} aria-expanded={verTareas} aria-controls="solo-tareas" onClick={() => setVerTareas(!verTareas)}>
           <Icon n="check" s={16} /> Tareas ({tareas.length})
         </button>
       </header>
-      {/* Escenario de la demo: se ve y se cambia también desde el teléfono, y viaja a la web si están conectados */}
-      {s.escenarios && (
-        <div className="solo-demo">
-          <label><span>Demo</span>
-            <select value={s.escenario} onChange={(e) => run(() => post('/api/escenario', { id: e.target.value }))}>
-              {Object.entries(s.escenarios).map(([id, x]) => <option key={id} value={id}>{x.nombre}</option>)}
-            </select>
-          </label>
-          <span className={'solo-con' + (s.vivo?.conectado ? ' on' : '')} role="status">
-            <span className="punto" aria-hidden="true" />{s.vivo?.conectado ? 'Sincronizada con la web' : 'Sin conexión con la web'}
-          </span>
-        </div>
-      )}
+      {/* Si no está conectada, ni el escenario ni los pedidos de oficina técnica llegan al teléfono */}
+      <div className="solo-demo">
+        {s.escenarios && <b>{s.escenarios[s.escenario].nombre}</b>}
+        <span className={'solo-con' + (s.vivo?.conectado ? ' on' : '')} role="status">
+          <span className="punto" aria-hidden="true" />{s.vivo?.conectado ? 'Sincronizada con la web' : 'Sin conexión con la web'}
+        </span>
+      </div>
       {s.clima && <p className="solo-clima"><Icon n="rain" s={18} /><span><b>Hoy</b> {s.clima.hoy}. <b>Mañana</b> {s.clima.manana}.</span></p>}
       <AvisoVivo chat={`${c.id}-${tu.id}`} />
       <PedidosAbiertos chat={`${c.id}-${tu.id}`} onVer={setKey} />
@@ -455,14 +449,20 @@ function PedidosAbiertos({ chat, onVer }) {
   )
 }
 
-// El teléfono recuerda qué capataz lo usa y avisa (notificación en la APK) cuando Rito le pide documentos
-const CLAVE_CAPATAZ = 'rito-capataz'
+// La demo carga un capataz por escenario: el capataz sale del escenario y elegir al otro cambia el escenario
+// (en el teléfono y en la web, por el canal en vivo)
 function useCapatazElegido(s) {
-  const [key, setKey] = useState(() => { try { return localStorage.getItem(CLAVE_CAPATAZ) || 'C1-D' } catch { return 'C1-D' } })
-  const valido = s.cuadrillas.some((c) => c.turnos.some((t) => `${c.id}-${t.id}` === key)) ? key : 'C1-D'
-  useEffect(() => { try { localStorage.setItem(CLAVE_CAPATAZ, valido) } catch { /* sin almacenamiento */ } }, [valido])
-  return [valido, setKey]
+  const { run } = useApp()
+  const key = s.escenarios?.[s.escenario]?.capataz || 'C4-D'
+  const elegir = (k) => {
+    const id = Object.keys(s.escenarios || {}).find((e) => s.escenarios[e].capataz === k)
+    if (id && id !== s.escenario) run(() => post('/api/escenario', { id }))
+  }
+  return [key, elegir]
 }
+// Opciones del selector de capataz: uno por escenario, con el escenario al lado del nombre
+const opcionesCapataz = (s) =>
+  Object.values(s.escenarios || {}).map((e) => <option key={e.capataz} value={e.capataz}>{e.capataz_nombre} · {e.nombre}</option>)
 function useAvisosCapataz(key, setKey) {
   const actual = useRef(key)
   actual.current = key
@@ -687,7 +687,7 @@ function ValidacionEdp() {
             {l.documentos.length > 0 && <ul className="val-docs">{l.documentos.map((d) => (
               <li key={d.step}>
                 <span><b>{d.documento}</b><small>{d.nombre}</small></span>
-                {d.pedido ? <span className="tag observada">{d.pedido.escalado ? `Escalado · también a ${d.pedido.otro || 'oficina técnica'}` : d.pedido.recordatorios ? `Recordado a ${d.pedido.capataz} · ${d.pedido.recordado}` : `Pedido a ${d.pedido.capataz || 'terreno'} · ${d.pedido.hora}`}</span>
+                {d.pedido ? <span className="tag observada">{d.pedido.escalado ? 'Escalado a oficina técnica' : d.pedido.recordatorios ? `Recordado a ${d.pedido.capataz} · ${d.pedido.recordado}` : `Pedido a ${d.pedido.capataz || 'terreno'} · ${d.pedido.hora}`}</span>
                   : <button className="btn sm" aria-label={`Pedir al capataz: ${d.documento} de ${d.nombre}`} onClick={() => pedir(d.step)}>Pedir al capataz</button>}
                 <Cargar destino={{ step_id: d.step }} documento={`${d.documento} de ${d.nombre}`} onCargar={cargar} />
               </li>))}</ul>}
@@ -733,7 +733,7 @@ function Oficina() {
           <div key={'e' + p.id} className="item alta">
             <div className="item-k alerta">Documento sin respuesta</div>
             <div className="item-b"><b>{p.documento}: {step(p.step_id)?.nombre}</b>
-              <p className="muted">Rito se lo pidió a {p.capataz} a las {p.hora} y le recordó a las {p.recordado}{p.otro ? `; después se lo pidió también a ${p.otro}` : ''}. Llama al supervisor o carga el documento en la validación del EDP.</p></div>
+              <p className="muted">Rito se lo pidió a {p.capataz} a las {p.hora} y le recordó a las {p.recordado}. Llama al supervisor o carga el documento en la validación del EDP.</p></div>
           </div>
         ))}
 
