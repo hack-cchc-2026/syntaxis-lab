@@ -1,6 +1,7 @@
 """Punto de entrada de la API de EDP 0 HH."""
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -8,6 +9,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.db import engine
+from app.errores import manejar_validacion
+from app.maestros import bmp, rutas
 from app.routers import me
 
 
@@ -37,7 +40,10 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=503, content={"estado": "sin_base_de_datos"})
         return {"estado": "ok"}
 
+    app.add_exception_handler(RequestValidationError, manejar_validacion)
     app.include_router(me.router)
+    app.include_router(rutas.router)
+    app.include_router(bmp.router)
     return app
 
 
