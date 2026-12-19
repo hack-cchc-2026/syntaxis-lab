@@ -57,3 +57,26 @@ jobs:
           name: rito-apk
           path: rito.apk
           retention-days: 14
+
+  # En develop y main deja la APK en el release "apk" para bajarla directo desde el teléfono:
+  # https://github.com/<repo>/releases/download/apk/rito.apk
+  publicar:
+    name: Publicar enlace directo
+    needs: apk
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rito-apk
+      - name: Subir rito.apk al release "apk"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release view apk -R "$REPO" >/dev/null 2>&1 || gh release create apk -R "$REPO" --prerelease \
+            --target "${{ github.sha }}" --title "Rito APK (demo)" \
+            --notes "APK de depuración de Rito. Se reemplaza con cada cambio en develop o main."
+          gh release upload apk rito.apk -R "$REPO" --clobber
