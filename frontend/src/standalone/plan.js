@@ -17,7 +17,7 @@ const GRUPOS = { SUM: 'Suministro', PRE: 'Preparación', CON: 'Construcción', E
 const FISICO = {
   'E-01': [['SUM-3', 5], ['PRE-2', 15], ['CON-1', 50], ['CON-2', 15], ['CON-3', 12], ['ENT-1', 3]],
   'E-02': [['CON-1', 90], ['ENT-1', 10]],
-  'M-01': null, 'M-02': null, 'M-03': null, 'P-01': null, 'P-02': null, 'EL-01': null,
+  'M-01': null, 'M-02': null, 'M-03': null, 'P-01': null, 'P-02': null, 'EL-01': null, 'EL-02': null,
 }
 function subEtapa(nombre, i, n) {
   const t = nombre.toLowerCase()

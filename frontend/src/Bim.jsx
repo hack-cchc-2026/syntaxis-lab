@@ -28,6 +28,7 @@ function piezas(id, partida, k) {
     case 'IWP-122': for (let i = 0; i < 6; i++) { const x = 13 + i * 3.5, y = 3 + i * 0.9; B.push([x, y, 16, 3.6, 0.5, 1.6, 0.25]); col(x, 15.4, y); col(x, 16.6, y) } break
     case 'IWP-123': for (let i = 6; i < 12; i++) { const x = 13 + i * 3.5, y = 3 + i * 0.9; B.push([x, y, 16, 3.6, 0.5, 1.6, 0.25]); col(x, 15.4, y); col(x, 16.6, y) } break
     case 'IWP-131': B.push([9, 4.6, 8.6, 18, 0.12, 0.6]); B.push([9, 4.6, -0.6, 18, 0.12, 0.6]); break
+    case 'IWP-132': for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) B.push([1.5 + i * 3, 5.6, 1 + j * 2, 1.2, 0.08, 0.3]); break
     case 'IWP-211': for (const x of [58, 64, 70]) { col(x, 0, 8); col(x, 10, 8) } for (const x of [58, 64, 70]) vigaZ(x, 0, 10, 8); break
     case 'IWP-212': for (const x of [76, 82, 88]) { col(x, 0, 8); col(x, 10, 8) } for (const x of [76, 82, 88]) vigaZ(x, 0, 10, 8); viga(58, 88, 8, 0); viga(58, 88, 8, 10); break
     case 'IWP-213': for (let x = 56; x <= 96; x += 6) { col(x, 18, 7); col(x, 21, 7); vigaZ(x, 18, 21, 7); vigaZ(x, 18, 21, 4.5) } viga(56, 96, 7, 18); viga(56, 96, 7, 21); break

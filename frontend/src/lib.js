@@ -52,7 +52,7 @@ const aDataUrl = async (u) => {
   return await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b) })
 }
 
-export async function edpPdf(s) {
+export async function edpPdf(s, { adjuntos = [] } = {}) {
   const e = s.edp, t = e.totales, P = s.proyecto
   const doc = new jsPDF({ unit: 'pt', format: 'letter' })
   const W = doc.internal.pageSize.getWidth()
@@ -88,6 +88,13 @@ export async function edpPdf(s) {
   if (y > 700) { doc.addPage(); y = 80 }
   doc.setFontSize(9)
   ;[['Administrador de contrato', 40], ['ITO del mandante', W / 2 + 20]].forEach(([n, x]) => { doc.line(x, y, x + 200, y); doc.text(n, x, y + 14) })
+  // Índice de la carpeta del EDP: los documentos y fotos que viajan junto a este PDF en el .zip
+  if (adjuntos.length) {
+    doc.addPage(); doc.setFillColor(14, 26, 43); doc.rect(0, 0, W, 50, 'F'); doc.setFillColor(242, 180, 0); doc.rect(0, 50, W, 3, 'F'); doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14)
+    doc.text(`Documentación adjunta al EDP N° ${e.numero}`, 40, 32); doc.setTextColor(20); doc.setFont('helvetica', 'normal')
+    autoTable(doc, { startY: 70, head: [['Archivo en la carpeta', 'Contenido', 'Estado']], body: adjuntos, styles: { fontSize: 7.5, cellPadding: 3 }, headStyles: { fillColor: [31, 79, 209] },
+      columnStyles: { 0: { cellWidth: 190 }, 2: { cellWidth: 60 } } })
+  }
   // Anexo: registro fotográfico de los avances del período (las fotos que mandaron los capataces)
   const fotos = e.lineas.flatMap((l) => l.respaldos.flatMap((r) => (r.imagenes || []).map((f) => ({ ...f, partida: l.codigo, tarea: r.nombre }))))
   if (fotos.length) {

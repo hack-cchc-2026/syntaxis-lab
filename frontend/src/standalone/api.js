@@ -322,7 +322,7 @@ function ejecucionSimulada(texto, nimg, ctx, turno, alts) {
   if (/que (tareas|hago)|me tocan|tareas de hoy/.test(t)) {
     return { ...base, resultado: 'consulta', respuesta: 'Hoy te tocan, en este orden:\n' + ctx.slice(0, 3).map((s, i) => `${i + 1}. **${s.etapa}**, ${iwpNombre(s)} (${Math.round(s.avance * 100)}%)`).join('\n') + '\nCuando termines una, mándame la foto.', sugerencias: ['Terminé la primera', 'No pude avanzar'] }
   }
-  const claves = { iza: 'izaje', mont: 'montaje', torque: 'torque', apern: 'torque', alin: 'alineamiento', grating: 'grating', baranda: 'grating', spool: 'spools', soldad: 'soldadura', bomba: 'bombas', correa: 'correa', polin: 'polines', bandeja: 'bandeja', recep: 'recepcion', prearm: 'prearmado', viga: 'vigas', 'eje b': 'eje b', 'eje a': 'eje a', 'eje c': 'eje c', rack: 'rack', chancador: 'chancador', '1 a 3': '1 a 3', '4 a 6': '4 a 6' }
+  const claves = { iza: 'izaje', mont: 'montaje', torque: 'torque', apern: 'torque', alin: 'alineamiento', grating: 'grating', baranda: 'grating', spool: 'spools', soldad: 'soldadura', bomba: 'bombas', correa: 'correa', polin: 'polines', bandeja: 'bandeja', recep: 'recepcion', prearm: 'prearmado', viga: 'vigas', 'eje b': 'eje b', 'eje a': 'eje a', 'eje c': 'eje c', rack: 'rack', chancador: 'chancador', '1 a 3': '1 a 3', '4 a 6': '4 a 6', lumin: 'luminarias', luces: 'luminarias', ilumin: 'luminarias', techo: 'techo' }
   const sc = ctx.map((s) => [Object.entries(claves).filter(([k, v]) => t.includes(k) && norm(s.nombre).includes(v)).length, s]).sort((a, b) => b[0] - a[0])
   const pm = texto.match(/(\d{1,3})\s*%/)
   const listo = /lista|listo|termin|complet/.test(t)
@@ -412,7 +412,11 @@ function validarEdp(edp) {
   const n = (x) => (Math.round(x * 100) / 100).toLocaleString('es-CL')
   const pend = S.evidencias.filter((e) => e.estado === 'pendiente' && e.step_id)
   const pedidoDe = (id) => S.pedidos.find((p) => p.step_id === id)
-  const lineas = edp.lineas.filter((l) => l.monto > 0 || l.faltantes.length || l.respaldos.length).map((l) => {
+  // Hitos que el programa compromete para este corte y que aún no tienen el avance físico completo
+  const hitosDelCorte = (cod) => Object.values(IWP).filter((i) => i.partida === cod).map((i) => ({ ...i, ss: S.steps.filter((s) => s.iwp === i.id) }))
+    .filter((i) => i.ss.length && i.ss.every((s) => s.fin <= CORTE_ACTUAL))
+  const sinAvance = (cod) => PART[cod].pago === 'hito' ? hitosDelCorte(cod).filter((i) => i.ss.some((s) => s.avance < 1)) : []
+  const lineas = edp.lineas.filter((l) => l.monto > 0 || l.faltantes.length || l.respaldos.length || sinAvance(l.codigo).length).map((l) => {
     const p = PART[l.codigo], checks = []
     const c = (id, nombre, estado, detalle) => checks.push({ id, nombre, estado, detalle })
     const pxq = Math.round(l.periodo * l.precio)
@@ -421,6 +425,11 @@ function validarEdp(edp) {
       const hitos = Object.values(IWP).filter((i) => i.partida === l.codigo)
       const listos = hitos.filter((i) => S.steps.filter((s) => s.iwp === i.id).every((s) => s.avance >= 1)).length
       c('tareas', 'Pago por hito', 'ok', `Se paga solo con el hito completo: ${listos} de ${hitos.length} cerrados`)
+      const falta = sinAvance(l.codigo)
+      if (falta.length) {
+        const avance = (i) => i.ss.reduce((a, s) => a + s.peso_hh * s.avance, 0) / (i.ss.reduce((a, s) => a + s.peso_hh, 0) || 1)
+        c('fisico', 'Avance físico del corte', 'bloq', `Falta avance físico: ${falta.map((i) => `${i.nombre} va en ${Math.round(avance(i) * 100)}%`).join('; ')}. El capataz lo reporta con Rito desde terreno.`)
+      }
     } else {
       const porTareas = l.respaldos.reduce((a, x) => a + x.delta * valorStep(step(x.step)), 0)
       c('tareas', 'Cuadra con el avance de las tareas', igual(porTareas, l.monto) ? 'ok' : 'obs', `Suma por tarea (avance × valor): ${$(porTareas)}`)
@@ -436,7 +445,8 @@ function validarEdp(edp) {
     if (rv !== 'pendiente') c('mandante', 'Revisión del mandante', rv === 'aprobada' ? 'ok' : rv === 'rechazada' ? 'bloq' : 'obs', `${rv}${l.revision.comentario ? `: ${l.revision.comentario}` : ''}`)
     const estado = checks.some((x) => x.estado === 'bloq') ? 'bloqueada' : checks.some((x) => x.estado === 'obs') ? 'observada' : 'lista'
     const documentos = l.faltantes.map((f) => ({ ...f, pedido: pedidoDe(f.step) || null }))
-    return { codigo: l.codigo, descripcion: l.descripcion, monto: l.monto, estado, checks, documentos }
+    const avance_faltante = sinAvance(l.codigo).flatMap((i) => i.ss.filter((s) => s.avance < 1).map((s) => ({ step: s.id, nombre: s.nombre, avance: s.avance, cuadrilla: s.cuadrilla })))
+    return { codigo: l.codigo, descripcion: l.descripcion, monto: l.monto, estado, checks, documentos, avance_faltante }
   })
   const controles = []
   const g = (id, nombre, estado, detalle) => controles.push({ id, nombre, estado, detalle })
@@ -456,8 +466,12 @@ function validarEdp(edp) {
   g('umbral', 'Validación automática acotada', 'ok', `Rito valida solo con confianza ≥ ${Math.round(UMBRAL_CONFIANZA * 100)}% y bajo ${$(UMBRAL_MONTO)}; hoy validó ${auto}, el resto va a oficina técnica`)
   const suma2 = (e) => lineas.filter((l) => l.estado === e).reduce((a, l) => a + l.monto, 0)
   const faltan = lineas.flatMap((l) => l.documentos)
+  // Se emite cuando ninguna partida ni control está bloqueado. Lo observado (p. ej. un reporte que espera a
+  // oficina técnica) no frena el EDP: ese avance simplemente no entra hasta que se valide.
+  const motivos = [...lineas.filter((l) => l.estado === 'bloqueada').flatMap((l) => l.checks.filter((x) => x.estado === 'bloq').map((x) => `${l.codigo}: ${x.detalle}`)),
+    ...controles.filter((x) => x.estado === 'bloq').map((x) => `${x.nombre}: ${x.detalle}`)]
   return {
-    resumen: { listas: lineas.filter((l) => l.estado === 'lista').length, observadas: lineas.filter((l) => l.estado === 'observada').length, bloqueadas: lineas.filter((l) => l.estado === 'bloqueada').length,
+    resumen: { emitible: !motivos.length, motivos, avance_faltante: lineas.flatMap((l) => l.avance_faltante.map((a) => ({ ...a, partida: l.codigo }))), listas: lineas.filter((l) => l.estado === 'lista').length, observadas: lineas.filter((l) => l.estado === 'observada').length, bloqueadas: lineas.filter((l) => l.estado === 'bloqueada').length,
       monto_listo: suma2('lista'), monto_observado: suma2('observada'), monto_bloqueado: suma2('bloqueada'), retenido_documentos: t.retencion_cumplimiento,
       documentos_faltantes: faltan.length, documentos_pedidos: faltan.filter((d) => d.pedido).length },
     controles, lineas, cumplimiento: S.cumplimiento, documentos: S.documentos,
@@ -772,7 +786,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     else if (out.resultado === 'no_planificado') {
       ev.estado = 'propuesta'
       const t = norm(texto)
-      const raf = /barand|grating/.test(t) ? 'E-02' : /bandeja/.test(t) ? 'EL-01' : /cañer|caner|piping|linea/.test(t) ? 'P-01' : /bomba/.test(t) ? 'M-03' : /soporte|escalera|estructura|perfil/.test(t) ? 'E-01' : ''
+      const raf = /barand|grating/.test(t) ? 'E-02' : /lumin|ilumin/.test(t) ? 'EL-02' : /bandeja/.test(t) ? 'EL-01' : /cañer|caner|piping|linea/.test(t) ? 'P-01' : /bomba/.test(t) ? 'M-03' : /soporte|escalera|estructura|perfil/.test(t) ? 'E-01' : ''
       const iwpRef = stepsDeCuadrilla(S.steps, crew.id)[0]
       S.propuestas.unshift({ id: nid(), estado: 'pendiente', origen: `Capataz ${tur.capataz}`, fecha: D.HOY, nombre: texto.length > 70 ? texto.slice(0, texto.lastIndexOf(' ', 70)) + '…' : texto, texto, raf, cwp: iwpRef ? IWP[iwpRef.iwp].cwp : '', cantidad: 1, cuadrilla: crew.id, inicio: addD(D.HOY, 1), fin: addD(D.HOY, 10), motivo: 'Trabajo no planificado reportado desde terreno', steps: raf ? PART[raf].etapas.map(([e, pct]) => ({ etapa: e, pago: pct })) : [], valor: raf ? PART[raf].precio : 0 })
       msg.estado = 'Propuesta enviada a oficina técnica'
