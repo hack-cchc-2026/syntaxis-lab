@@ -102,6 +102,7 @@ MANTENEDORES = [
         unico=("turno_id",),
         alcance_unico="cuadrilla_id",
         referencias={"turno_id": Turno, "capataz_id": Persona},
+        rol_requerido={"capataz_id": "capataz"},
         orden=("turno_id",),
         describir=lambda o: "turno",
     ),
