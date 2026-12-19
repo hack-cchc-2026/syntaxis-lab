@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { pct } from './lib.js'
+import { fecha, pct } from './lib.js'
 
 // Visor BIM de ejemplo: un modelo procedural (ficticio) de la planta, donde cada elemento
 // pertenece a un IWP. Al pasar sobre un nivel AWP (CWA, CWP o IWP) se aísla en el modelo.
@@ -10,6 +10,8 @@ const ESTADOS = {
   atraso: { color: 0xc42b2b, css: '#c42b2b', label: 'Atrasado' },
   nada: { color: 0xc9d2de, css: '#c9d2de', label: 'Sin iniciar' },
 }
+const CAMARA = 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'
+const Camara = ({ s = 14 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d={CAMARA} /></svg>
 const estadoDe = (i) => (i.fisico >= 0.999 ? 'hecho' : i.programado - i.fisico > 0.15 ? 'atraso' : i.fisico > 0 ? 'curso' : 'nada')
 
 // Geometría por IWP: lista de cajas [x, y, z, ancho, alto, largo, rotZ?] en metros
@@ -48,7 +50,8 @@ function piezas(id, partida, k) {
   return B
 }
 
-export default function Bim({ rollup, cwas, partidas }) {
+// fotos: { [iwp]: [{ url, step, capataz, fecha, hora }] } con lo que mandaron los capataces; onFoto(url, texto) la abre
+export default function Bim({ rollup, cwas, partidas, fotos = {}, onFoto }) {
   const host = useRef(null)
   const api = useRef(null)
   const [foco, setFoco] = useState(null) // { tipo, id }
@@ -56,6 +59,7 @@ export default function Bim({ rollup, cwas, partidas }) {
   const [tip, setTip] = useState(null)
   const [error, setError] = useState('')
   const iwps = useMemo(() => Object.values(rollup.iwp), [rollup])
+  const conFotos = Object.keys(fotos).filter((k) => fotos[k]?.length && rollup.iwp[k]).sort().join()
 
   useEffect(() => {
     let dead = false, cleanup = () => {}
@@ -91,14 +95,38 @@ export default function Bim({ rollup, cwas, partidas }) {
             mesh.userData.iwp = i.id; scene.add(mesh); meshes.push(mesh)
           }
         })
+        // Marca sobre cada IWP con fotos de terreno: un alfiler con el color primario de la marca
+        const primario = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim()
+        const matPin = new THREE.MeshStandardMaterial({ color: new THREE.Color(primario || 'green'), roughness: 0.4 })
+        const bola = new THREE.SphereGeometry(0.7, 16, 12), palo = new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8)
+        const pins = []
+        for (const id of conFotos ? conFotos.split(',') : []) {
+          const bb = new THREE.Box3(); meshes.filter((m) => m.userData.iwp === id).forEach((m) => bb.expandByObject(m))
+          if (bb.isEmpty()) continue
+          const c = bb.getCenter(new THREE.Vector3())
+          const pin = new THREE.Group(); pin.userData.iwp = id
+          const b = new THREE.Mesh(bola, matPin); b.position.y = 2.6; b.userData.iwp = id
+          const t = new THREE.Mesh(palo, matPin); t.position.y = 1.1; t.userData.iwp = id
+          pin.add(b, t); pin.position.set(c.x, bb.max.y + 0.3, c.z); scene.add(pin); pins.push(pin)
+        }
+        const tocables = [...meshes, ...pins.flatMap((p) => p.children)]
         const ray = new THREE.Raycaster(), mouse = new THREE.Vector2()
-        const onMove = (e) => {
+        const tocado = (e) => {
           const r = renderer.domElement.getBoundingClientRect()
           mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
           ray.setFromCamera(mouse, camera)
-          const hit = ray.intersectObjects(meshes)[0]
-          setTip(hit ? { id: hit.object.userData.iwp, x: e.clientX - r.left, y: e.clientY - r.top } : null)
+          const hit = ray.intersectObjects(tocables).find((h) => h.object.visible && h.object.parent?.visible !== false)
+          return hit && { id: hit.object.userData.iwp, x: e.clientX - r.left, y: e.clientY - r.top }
         }
+        const onMove = (e) => setTip(tocado(e) || null)
+        // Clic (sin arrastrar) sobre un elemento: deja fijo su IWP y muestra sus fotos
+        let abajo = null
+        renderer.domElement.addEventListener('pointerdown', (e) => { abajo = [e.clientX, e.clientY] })
+        renderer.domElement.addEventListener('pointerup', (e) => {
+          if (!abajo || Math.hypot(e.clientX - abajo[0], e.clientY - abajo[1]) > 5) return
+          const h = tocado(e)
+          if (h) setFijo((f) => (f?.id === h.id ? null : { tipo: 'iwp', id: h.id }))
+        })
         renderer.domElement.addEventListener('pointermove', onMove)
         renderer.domElement.addEventListener('pointerleave', () => setTip(null))
         const resize = () => { const w = el.clientWidth, h = el.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix() }
@@ -112,17 +140,18 @@ export default function Bim({ rollup, cwas, partidas }) {
         api.current = {
           aislar(ids) {
             for (const [id, m] of Object.entries(mats)) { const on = !ids || ids.includes(id); m.opacity = on ? 1 : 0.1; m.depthWrite = on; m.emissive.setHex(ids && on ? 0x1a1a1a : 0) }
+            for (const p of pins) p.visible = !ids || ids.includes(p.userData.iwp)
             if (ids) {
               const bb = new THREE.Box3(); meshes.filter((m) => ids.includes(m.userData.iwp)).forEach((m) => bb.expandByObject(m))
               if (!bb.isEmpty()) { target = bb.getCenter(new THREE.Vector3()); const r = bb.getSize(new THREE.Vector3()).length(); camTo = target.clone().add(new THREE.Vector3(-0.35, 0.55, 0.75).normalize().multiplyScalar(Math.max(r * 1.3, 22))) }
             } else { target = new THREE.Vector3(50, 3, 12); camTo = new THREE.Vector3(40, 48, 72) }
           },
         }
-        cleanup = () => { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); renderer.dispose(); box.dispose(); Object.values(mats).forEach((m) => m.dispose()); el.innerHTML = '' }
+        cleanup = () => { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); renderer.dispose(); box.dispose(); bola.dispose(); palo.dispose(); matPin.dispose(); Object.values(mats).forEach((m) => m.dispose()); el.innerHTML = '' }
       } catch (e) { setError('Este navegador no pudo abrir el visor 3D.') }
     })()
     return () => { dead = true; cleanup() }
-  }, [iwps.map((i) => i.id + estadoDe(i)).join()])
+  }, [iwps.map((i) => i.id + estadoDe(i)).join(), conFotos])
 
   const activo = fijo || foco
   useEffect(() => {
@@ -138,6 +167,8 @@ export default function Bim({ rollup, cwas, partidas }) {
     className: 'bim-n ' + tipo + (activo?.id === id ? ' on' : ''),
   })
   const t = tip && rollup.iwp[tip.id]
+  const fijoIwp = fijo?.tipo === 'iwp' ? fijo.id : null
+  const tira = (fijoIwp && fotos[fijoIwp]) || []
   return (
     <div className="bim">
       <div className="bim-tree" aria-label="Árbol AWP">
@@ -150,7 +181,10 @@ export default function Bim({ rollup, cwas, partidas }) {
                 <div key={c}>
                   <button {...nodo('cwp', c)}><b>{c}</b><span>{rollup.cwp[c].nombre}</span><em>{pct(rollup.cwp[c].fisico)}</em></button>
                   {rollup.cwp[c].iwps.map((i) => { const w = rollup.iwp[i]; return (
-                    <button key={i} {...nodo('iwp', i)}><i style={{ background: ESTADOS[estadoDe(w)].css }} /><b>{i}</b><span>{w.nombre}</span><em>{pct(w.fisico)}</em></button>) })}
+                    <button key={i} {...nodo('iwp', i)} aria-label={`${i} ${w.nombre}, ${pct(w.fisico)}${fotos[i]?.length ? `, ${fotos[i].length} ${fotos[i].length === 1 ? 'foto' : 'fotos'} de terreno` : ''}`}>
+                      <i style={{ background: ESTADOS[estadoDe(w)].css }} /><b>{i}</b><span>{w.nombre}</span>
+                      {fotos[i]?.length ? <small className="bim-foto" title={`${fotos[i].length} ${fotos[i].length === 1 ? 'foto' : 'fotos'} de terreno`}><Camara s={13} />{fotos[i].length}</small> : <small />}
+                      <em>{pct(w.fisico)}</em></button>) })}
                 </div>))}
             </div>)
         })}
@@ -158,10 +192,19 @@ export default function Bim({ rollup, cwas, partidas }) {
       <div className="bim-view">
         <div ref={host} className="bim-canvas" />
         {error && <p className="bim-err">{error}</p>}
-        {t && <div className="bim-tip" style={{ left: tip.x + 14, top: tip.y + 14 }}><b>{t.id} · {t.nombre}</b><small>{partidas.find((p) => p.codigo === t.partida)?.descripcion} · {t.cwp}</small><small>Avance {pct(t.fisico)} · programado {pct(t.programado)} · {ESTADOS[estadoDe(t)].label}</small></div>}
+        {t && <div className="bim-tip" style={{ left: tip.x + 14, top: tip.y + 14 }}><b>{t.id} · {t.nombre}</b><small>{partidas.find((p) => p.codigo === t.partida)?.descripcion} · {t.cwp}</small><small>Avance {pct(t.fisico)} · programado {pct(t.programado)} · {ESTADOS[estadoDe(t)].label}</small>{fotos[t.id]?.length > 0 && <small className="bim-tip-foto"><Camara s={13} /> {fotos[t.id].length} {fotos[t.id].length === 1 ? 'foto' : 'fotos'} de terreno: haz clic para verlas</small>}</div>}
         <div className="bim-leg">{Object.values(ESTADOS).map((e) => <span key={e.label}><i style={{ background: e.css }} />{e.label}</span>)}</div>
-        <small className="bim-help">Modelo de ejemplo, ficticio. Pasa el mouse por el árbol AWP para aislar un área, un paquete o un IWP; haz clic para dejarlo fijo. Arrastra para girar y usa la rueda para acercar.</small>
+        <small className="bim-help">Modelo de ejemplo, ficticio. Pasa el mouse por el árbol AWP para aislar un área, un paquete o un IWP; haz clic para dejarlo fijo y ver sus fotos de terreno. Arrastra para girar y usa la rueda para acercar.</small>
       </div>
+      {tira.length > 0 && (
+        <div className="bim-fotos" role="region" aria-label={`Fotos de terreno de ${fijoIwp}`}>
+          <b><Camara /> Fotos de terreno · {fijoIwp}</b>
+          <div>{tira.slice(-6).reverse().map((f, k) => {
+            const texto = `${f.step} · ${f.capataz} · ${fecha(f.fecha)} ${f.hora || ''}${f.texto ? ` · «${f.texto}»` : ''}`
+            return <button key={k} className="thumb" title={texto} onClick={() => onFoto?.(f.url, texto)}><img src={f.url} alt={`Foto de ${f.capataz}: ${f.step}`} /></button>
+          })}</div>
+          <small className="muted">{tira.length > 6 ? `Las 6 más recientes de ${tira.length}. ` : ''}Toca una para verla en grande.</small>
+        </div>)}
     </div>
   )
 }

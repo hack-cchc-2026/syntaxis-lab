@@ -123,6 +123,40 @@ function kpis(steps) {
   }
 }
 
+// Lecciones: las sembradas (EDP y proyectos anteriores) más las que Rito aprende de los comentarios del mandante
+const lecciones = () => [...D.LECCIONES, ...(S.lecciones || [])]
+const ACCION_MANDANTE = { observada: 'aprobada con observación', respaldo: 'devuelta por falta de respaldo', rechazada: 'rechazada' }
+function aprender(codigo, accion, comentario) {
+  const p = PART[codigo], n = D.LECCIONES.length + S.lecciones.length + 1
+  const l = { id: `L${n}`, quien: `${D.PROYECTO.mandante.replace(/\s*\(.*\)$/, '')} (mandante)`, fuente: `EDP ${D.EDP_ANTERIORES.length + 1}, partida ${codigo} ${ACCION_MANDANTE[accion]}`,
+    que: `Comentó sobre ${p?.descripcion || codigo}: «${comentario}»`, comentario, partida: codigo, accion,
+    impacto: accion === 'observada' ? 'Se pagó, pero queda la observación en el EDP' : 'La partida no se paga hasta resolverlo',
+    prevencion: `Antes de enviar ${codigo} en el próximo EDP, resolver lo que pidió el mandante: ${comentario}`, aprendida: now(), nueva: true }
+  S.lecciones = [...S.lecciones.filter((x) => !(x.partida === codigo && x.comentario === comentario)), l]
+  return l
+}
+// Lo que el mandante devolvió u observó y oficina técnica aún no gestiona
+// (incluye lo que se le pidió al capataz y ya llegó: falta reenviarlo al mandante)
+const llegoRespaldo = (r) => r.gestion?.como === 'capataz' && S.pedidos.some((p) => p.step_id === r.gestion.step && p.estado !== 'pedido')
+// para: a quién se le pediría (de preferencia, una tarea de la cuadrilla del capataz de la demo, que tiene el teléfono)
+function tareaParaPedir(l) {
+  const crew = ESCENARIOS[ESCENARIO].capataz.split('-')[0], ts = l ? [...l.faltantes, ...l.respaldos] : []
+  const t = ts.find((x) => step(x.step)?.cuadrilla === crew) || ts[0]
+  return t && { step: t.step, capataz: capatazDe(`${step(t.step).cuadrilla}-D`) }
+}
+const porGestionar = (edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)) =>
+  Object.entries(S.revision).filter(([, r]) => ['respaldo', 'rechazada', 'observada'].includes(r.estado) && (!r.gestion || llegoRespaldo(r)))
+    .map(([codigo, r]) => ({ codigo, ...r, llego: llegoRespaldo(r), para: tareaParaPedir(edp.lineas.find((l) => l.codigo === codigo)) }))
+// Fotos de terreno por IWP (para el BIM): lo que mandaron los capataces y no se rechazó
+function fotosPorIwp() {
+  const out = {}
+  for (const ev of S.evidencias) {
+    const st = ev.step_id && S.steps.find((x) => x.id === ev.step_id)
+    if (!st || !ev.imagenes?.length || ev.estado === 'rechazada') continue
+    for (const url of ev.imagenes) (out[st.iwp] ||= []).push({ url, step: st.nombre, fecha: ev.fecha, hora: ev.hora, texto: ev.texto || '', capataz: capatazDe(ev.chat), estado: ev.estado })
+  }
+  return out
+}
 function calcularEdp(steps, revision, evidencias, cumplimiento = D.CUMPLIMIENTO) {
   const P = D.PROYECTO
   const lineas = D.PARTIDAS.map((p) => {
@@ -395,7 +429,7 @@ function nuevo() {
   for (const k of Object.keys(IWP)) if (IWP[k].nuevo) delete IWP[k]
   const evidencias = reportesPrevios(chats)
   return { steps, chats, evidencias, revision: {}, analisis_edp: null, resumen_manana: null, chat_gerencia: [], bitacora: [], entregas: {}, cnc: [],
-    propuestas: [], importacion: null, revision_plan: null, rev_pbc: 'B', cumplimiento: clone(D.CUMPLIMIENTO), pedidos: [], documentos: [], iwp_nuevos: {} }
+    propuestas: [], importacion: null, revision_plan: null, rev_pbc: 'B', cumplimiento: clone(D.CUMPLIMIENTO), pedidos: [], documentos: [], iwp_nuevos: {}, lecciones: [] }
 }
 // Reportes de días anteriores (con foto) para que la demo parta con historia: quedan en el chat del capataz,
 // como respaldo fotográfico del EDP y, si estaban dudosos, en la bandeja de oficina técnica.
@@ -602,7 +636,7 @@ function contextoGestion() {
   return { kpis: k, cwps: Object.values(r.cwp).map((c) => ({ cwp: c.id, nombre: c.nombre, real: +c.fisico.toFixed(3), programado: +c.programado.toFixed(3) })), tareas_por_cuadrilla: tareas,
     turnos: D.CUADRILLAS.flatMap((c) => c.turnos.map((t) => ({ id: `${c.id}-${t.id}`, cuadrilla: c.nombre, turno: D.TURNOS[t.id].nombre, capataz: t.capataz }))),
     causas_no_cumplimiento_hoy: S.cnc.map(({ cuadrilla, turno, causa, alternativa }) => ({ cuadrilla, turno, causa, alternativa })),
-    restricciones_turno: D.RESTRICCIONES_TURNO, clima: `Pronóstico sintético: hoy ${CLIMA.hoy}; mañana ${CLIMA.manana}`, lecciones: D.LECCIONES }
+    restricciones_turno: D.RESTRICCIONES_TURNO, clima: `Pronóstico sintético: hoy ${CLIMA.hoy}; mañana ${CLIMA.manana}`, lecciones: lecciones() }
 }
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
 // Nota de voz grabada en el chat: llega transcrita desde el teléfono (Claude no recibe audio)
@@ -677,15 +711,15 @@ const routes = {
     const pend = S.evidencias.filter((e) => e.estado === 'pendiente')
     const steps = conReportado(S.steps)
     const tareas_hoy = Object.fromEntries(D.CUADRILLAS.map((c) => [c.id, tareasHoy(S.steps, c.id)]))
-    const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
+    const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento), mpg = porGestionar(edp)
     return {
       validacion: validarEdp(edp), pedidos: S.pedidos, documentos: S.documentos, escenario: ESCENARIO, escenarios: Object.fromEntries(Object.entries(ESCENARIOS).map(([k, e]) => [k, { ...e, capataz_nombre: capatazDe(e.capataz) }])),
-      proyecto: D.PROYECTO, partidas: D.PARTIDAS, cuadrillas: D.CUADRILLAS, lecciones: D.LECCIONES, edp_anteriores: D.EDP_ANTERIORES, cumplimiento: S.cumplimiento,
+      proyecto: D.PROYECTO, partidas: D.PARTIDAS, cuadrillas: D.CUADRILLAS, lecciones: lecciones(), edp_anteriores: D.EDP_ANTERIORES, cumplimiento: S.cumplimiento,
       rollup: rollup(steps), curva_s: curvaS(S.steps), kpis: kpis(S.steps), steps, tareas_hoy,
-      chats: S.chats, clima: CLIMA, vivo: VIVO && { conectado: VIVO.estado.conectado, via: VIVO.estado.via }, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
+      chats: S.chats, clima: CLIMA, fotos_iwp: fotosPorIwp(), mandante_por_gestionar: mpg, vivo: VIVO && { conectado: VIVO.estado.conectado, via: VIVO.estado.via }, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
       produccion_turnos: produccion(), entregas: S.entregas, evidencias: S.evidencias.slice(-30),
       edp, analisis_edp: S.analisis_edp, resumen_manana: S.resumen_manana,
-      bandeja_total: pend.length + S.cnc.filter((x) => !x.visto).length + (S.analisis_edp?.alertas.length || 0) + S.propuestas.filter((x) => x.estado === 'pendiente').length + S.pedidos.filter((x) => x.escalado && x.estado === 'pedido').length,
+      bandeja_total: pend.length + S.cnc.filter((x) => !x.visto).length + (S.analisis_edp?.alertas.length || 0) + S.propuestas.filter((x) => x.estado === 'pendiente').length + S.pedidos.filter((x) => x.escalado && x.estado === 'pedido').length + mpg.length,
       plan: (PLAN_CACHE = planState()),
       ficha: { ...FICHA, presupuesto: PRESUPUESTO, organigrama: organigrama(), dotacion: dotacion(D.CUADRILLAS) },
       warroom: warroomState(edp, PLAN_CACHE),
@@ -957,7 +991,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     emit({ type: 'step', text: 'Calculé el EDP con la BMP: p × q, retención, anticipo y reajuste' })
     const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
     emit({ type: 'step', text: `Revisé respaldos: faltan ${edp.faltantes.length} documentos de terreno y ${edp.cumplimiento_faltante.length} de cumplimiento` })
-    emit({ type: 'step', text: `Busqué lecciones del mandante: ${D.LECCIONES.filter((l) => l.quien.includes('mandante')).length} encontradas` })
+    emit({ type: 'step', text: `Busqué lecciones del mandante: ${lecciones().filter((l) => l.quien.includes('mandante')).length} encontradas` })
     const hitos = Object.values(IWP).filter((i) => PART[i.partida].pago === 'hito').map((i) => { const ss = S.steps.filter((s) => s.iwp === i.id); return { iwp: i.id, partida: i.partida, avance_steps: ss.map((s) => s.avance), fin_programado: ss.at(-1).fin } })
     const res = { numero: edp.numero, periodo: edp.periodo, totales: edp.totales, lineas: edp.lineas.filter((l) => l.monto > 0).map(({ codigo, descripcion, unidad, periodo, acumulado, monto, pago }) => ({ codigo, descripcion, unidad, periodo, acumulado, monto, pago })),
       respaldos_faltantes: edp.faltantes, cumplimiento_faltante: edp.cumplimiento_faltante, retencion_por_documento_faltante: D.RETENCION_POR_DOCUMENTO,
@@ -972,13 +1006,14 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
 - Propón ideas para cobrar más este mes (hitos cerca de cerrarse, partidas que conviene priorizar).
 - resumen: 2 o 3 frases para el administrador de contrato, en tono cercano, con el monto clave en **negrita**. carta_conductora: texto breve de envío al mandante.
 - No recalcules montos ni inventes cifras. ${ESTILO}`,
-        `EDP calculado:\n${JSON.stringify(res)}\n\nPartidas pagadas por hito:\n${JSON.stringify(hitos)}\n\nLecciones aprendidas:\n${JSON.stringify(D.LECCIONES)}\n\nEDP anteriores:\n${JSON.stringify(D.EDP_ANTERIORES)}\n\nMandante: ${D.PROYECTO.mandante}. Hoy ${D.HOY}, corte ${edp.corte}.`, { schema, emit })
+        `EDP calculado:\n${JSON.stringify(res)}\n\nPartidas pagadas por hito:\n${JSON.stringify(hitos)}\n\nLecciones aprendidas:\n${JSON.stringify(lecciones())}\n\nEDP anteriores:\n${JSON.stringify(D.EDP_ANTERIORES)}\n\nMandante: ${D.PROYECTO.mandante}. Hoy ${D.HOY}, corte ${edp.corte}.`, { schema, emit })
     } else {
       await pausa(500)
       out = {
         resumen: `El EDP está listo por **$${Math.round(edp.totales.neto / 1e6)} millones netos**. Antes de firmar, conviene cerrar ${edp.faltantes.length} respaldos que el mandante ya observó en EDP anteriores. (Modo simulado: reglas fijas.)`,
         alertas: [...edp.faltantes.map((f) => { const lec = /torque/i.test(f.documento) ? 'L1' : /END/.test(f.documento) ? 'L5' : ''; return { partida: f.step.split('-S')[0], severidad: lec ? 'alta' : 'media', mensaje: `Se cobra «${f.nombre}» sin ${minus(f.documento)}.`, accion: `Pedir ${minus(f.documento)} a la cuadrilla antes del corte.`, leccion: lec } }),
-          ...edp.cumplimiento_faltante.map((d) => ({ partida: 'Cumplimiento', severidad: 'media', mensaje: `Falta ${d.documento}; el contrato permite retener $${D.RETENCION_POR_DOCUMENTO.toLocaleString('es-CL')}.`, accion: 'Cargar el documento antes del corte.', leccion: '' }))],
+          ...edp.cumplimiento_faltante.map((d) => ({ partida: 'Cumplimiento', severidad: 'media', mensaje: `Falta ${d.documento}; el contrato permite retener $${D.RETENCION_POR_DOCUMENTO.toLocaleString('es-CL')}.`, accion: 'Cargar el documento antes del corte.', leccion: '' })),
+          ...(S.lecciones || []).map((l) => ({ partida: l.partida, severidad: 'media', mensaje: `El mandante ya lo comentó en ${l.partida}: «${l.comentario}»`, accion: l.prevencion, leccion: l.id }))],
         carta_conductora: `Adjuntamos el EDP N° ${edp.numero} del período ${edp.periodo} con sus respaldos por partida.`,
       }
     }
@@ -1064,13 +1099,32 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     log('Agente 2, financiero', `Pidió ${st.evidencia_exigida} a ${a[0]?.capataz || st.cuadrilla}`); return { ok: true, a }
   },
   'POST /api/edp/linea/:codigo': (b, _, codigo) => {
-    S.revision[codigo] = { estado: b.accion, comentario: b.comentario || '', hora: now() }
-    if (b.accion === 'respaldo') {
-      const l = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento).lineas.find((x) => x.codigo === codigo)
-      const o = l.faltantes[0] || l.respaldos[0]
-      if (o) routes['POST /api/edp/pedir-respaldo']({ step_id: o.step })
+    const antes = S.revision[codigo]
+    S.revision[codigo] = { estado: b.accion, comentario: b.comentario || '', hora: now(), ...(antes?.respuesta_ot ? { anterior: { respuesta_ot: antes.respuesta_ot } } : {}) }
+    const leccion = b.accion !== 'aprobada' && b.comentario ? aprender(codigo, b.accion, b.comentario) : null
+    log('Mandante', `${codigo}: ${b.accion}`); return { ok: true, leccion }
+  },
+  // Oficina técnica gestiona lo que devolvió u observó el mandante: se lo pide al capataz, lo resuelve y lo reenvía, o
+  // da por vista la observación
+  'POST /api/edp/gestion/:codigo': (b, _, codigo) => {
+    const r = S.revision[codigo]
+    if (!r || r.estado === 'pendiente' || r.estado === 'aprobada') throw new Error('Esa partida no tiene nada que gestionar')
+    const l = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento).lineas.find((x) => x.codigo === codigo)
+    if (b.como === 'capataz') {
+      const o = tareaParaPedir(l)
+      if (!o) throw new Error('La partida no tiene tareas de terreno a quién pedirle')
+      const x = routes['POST /api/edp/pedir-respaldo']({ step_id: o.step })
+      r.gestion = { como: 'capataz', capataz: x.a[0]?.capataz || '', step: o.step, hora: now() }
+      log('Oficina técnica', `${codigo}: pidió respaldo al capataz por lo que dijo el mandante`)
+      return { ok: true, a: x.a }
     }
-    log('Mandante', `${codigo}: ${b.accion}`); return { ok: true }
+    if (b.como === 'reenviar') {
+      S.revision[codigo] = { estado: 'pendiente', comentario: '', hora: now(), respuesta_ot: b.respuesta || 'Se agregó el respaldo pedido.', anterior: { estado: r.estado, comentario: r.comentario } }
+      log('Oficina técnica', `${codigo}: respondió y reenvió la partida al mandante`)
+      return { ok: true }
+    }
+    r.gestion = { como: 'visto', hora: now() }
+    return { ok: true }
   },
   'POST /api/manana': async (_, __, ___, emit) => {
     emit({ type: 'step', text: 'Calculé avance real contra programado y el costo del atraso' })

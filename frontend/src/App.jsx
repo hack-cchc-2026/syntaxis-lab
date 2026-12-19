@@ -203,7 +203,7 @@ export default function App() {
       avisarSupervisor({ titulo: `Rito: tienes ${bandeja} ${bandeja === 1 ? 'cosa' : 'cosas'} por revisar`, cuerpo: ultimoVivo.current || 'Entró algo nuevo a la bandeja de oficina técnica' })
     bandejaAntes.current = bandeja
     document.title = bandeja ? `(${bandeja}) Rito` : 'Rito'
-  }, [bandeja, !s]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bandeja, !s, s?.escenario]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!s) return <div className="loading">{err || 'Cargando la obra…'}</div>
   const cfg = s.settings
@@ -713,15 +713,7 @@ function ValidacionEdp() {
   }
   const faltanMandante = v.cumplimiento.filter((d) => d.estado !== 'ok').length
   const faltan = r.documentos_faltantes + faltanMandante
-  const cargar = (destino) => (e) => {
-    const fs = [...(e.target.files || [])]
-    e.target.value = ''
-    if (!fs.length) return
-    const fd = new FormData()
-    Object.entries(destino).forEach(([k, x]) => fd.append(k, x))
-    fs.forEach((f) => fd.append('archivo', f))
-    runAgent('Rito está revisando el documento', '/api/edp/documento', fd)
-  }
+  const cargar = useCargarDocumento()
   return (
     <section className="card val-edp" aria-labelledby="val-edp-h">
       <div className="card-h">
@@ -777,12 +769,144 @@ function ValidacionEdp() {
   )
 }
 
+// Pestañas accesibles (patrón WAI-ARIA): flechas, Inicio y Fin mueven la selección
+function Pestanas({ id, etiqueta, tabs, actual, onCambiar }) {
+  const refs = useRef({})
+  const mover = (e) => {
+    const ks = tabs.map((t) => t.id), i = ks.indexOf(actual)
+    const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: ks.length - 1 }[e.key]
+    if (j === undefined) return
+    e.preventDefault()
+    const k = ks[(j + ks.length) % ks.length]
+    onCambiar(k)
+    refs.current[k]?.focus()
+  }
+  return (
+    <div className="tabs" role="tablist" aria-label={etiqueta} onKeyDown={mover}>
+      {tabs.map((t) => (
+        <button key={t.id} ref={(el) => (refs.current[t.id] = el)} role="tab" id={`${id}-t-${t.id}`} aria-controls={`${id}-p-${t.id}`}
+          aria-selected={actual === t.id} tabIndex={actual === t.id ? 0 : -1} className={'tab' + (actual === t.id ? ' on' : '')} onClick={() => onCambiar(t.id)}>
+          {t.texto}{t.n > 0 && <span className="tab-n" aria-label={`, ${t.n} ${t.n === 1 ? 'pendiente' : 'pendientes'}`}>{t.n}</span>}
+        </button>))}
+    </div>
+  )
+}
+function Panel({ id, tab, children }) {
+  return <div role="tabpanel" id={`${id}-p-${tab}`} aria-labelledby={`${id}-t-${tab}`} tabIndex={0} className="tab-panel">{children}</div>
+}
+function usePestana(clave, inicial) {
+  const [t, setT] = useState(() => { try { return localStorage.getItem(clave) || inicial } catch { return inicial } })
+  const cambiar = (x) => { setT(x); try { localStorage.setItem(clave, x) } catch { /* sin almacenamiento */ } }
+  return [t, cambiar]
+}
+
+// Carga un documento de una tarea o del mandante; Rito lo revisa
+function useCargarDocumento() {
+  const { runAgent } = useApp()
+  return (destino) => (e) => {
+    const fs = [...(e.target.files || [])]
+    e.target.value = ''
+    if (!fs.length) return
+    const fd = new FormData()
+    Object.entries(destino).forEach(([k, x]) => fd.append(k, x))
+    fs.forEach((f) => fd.append('archivo', f))
+    runAgent('Rito está revisando el documento', '/api/edp/documento', fd)
+  }
+}
+
+// Lo que el mandante devolvió u observó en una partida, y cómo lo gestiona oficina técnica
+const ETQ_MANDANTE = { respaldo: 'El mandante pide más respaldo', rechazada: 'El mandante rechazó la partida', observada: 'Aprobada con observación' }
+function GestionMandante({ r, linea, compacto }) {
+  const { s, run } = useApp()
+  const cargar = useCargarDocumento()
+  const [aviso, setAviso] = useState('')
+  const leccion = (s.lecciones || []).find((x) => x.partida === r.codigo && x.comentario === r.comentario)
+  const tarea = linea && r.para && [...linea.faltantes, ...linea.respaldos].find((x) => x.step === r.para.step)
+  const pedido = r.gestion?.como === 'capataz' && s.pedidos.find((p) => p.step_id === r.gestion.step)
+  const capataz = async () => {
+    const x = await run(() => post(`/api/edp/gestion/${r.codigo}`, { como: 'capataz' }))
+    if (x?.a?.length) setAviso(`Rito se lo pidió a ${x.a[0].capataz} por su chat. Cuando llegue, lo reenvías desde acá.`)
+  }
+  const reenviar = async () => {
+    const t = await askText('¿Qué le respondes al mandante?', 'Va junto con la partida reenviada. Si hace falta, carga antes el documento.')
+    if (t !== null) run(() => post(`/api/edp/gestion/${r.codigo}`, { como: 'reenviar', respuesta: t }))
+  }
+  const observada = r.estado === 'observada'
+  return (
+    <div className={'item' + (r.estado === 'rechazada' ? ' alta' : '') + (compacto ? '' : ' apilado')}>
+      <div className={'item-k ' + (observada ? 'val' : 'alerta')}>{r.llego ? 'Llegó el respaldo' : ETQ_MANDANTE[r.estado]}</div>
+      <div className="item-b">
+        <b>{r.codigo} · {linea?.descripcion}</b>
+        {r.comentario && <p className="comment">“{r.comentario}”<small className="muted"> · mandante, {r.hora}</small></p>}
+        {pedido && <p className="muted">{pedido.estado === 'pedido' ? `Pedido a ${r.gestion.capataz} a las ${r.gestion.hora}; Rito le hace seguimiento.` : `${r.gestion.capataz} lo mandó ${pedido.recibido ? `a las ${pedido.recibido}` : ''}. Revísalo y reenvía la partida al mandante.`}</p>}
+        {leccion && !compacto && <p className="aprendio"><Icon n="spark" s={14} /> Rito aprendió la lección {leccion.id}: {leccion.prevencion}</p>}
+        {aviso && <p className="muted" role="status">{aviso}</p>}
+      </div>
+      <div className="item-a">
+        {observada ? (!r.gestion && <button className="btn" onClick={() => run(() => post(`/api/edp/gestion/${r.codigo}`, { como: 'visto' }))}>Entendido</button>) : <>
+          {!r.gestion && tarea && <button className="btn primary" onClick={capataz}>Pedírselo a {r.para.capataz}</button>}
+          {(!r.gestion || r.llego) && <button className={'btn' + (r.llego ? ' primary' : '')} onClick={reenviar}>{r.llego ? 'Reenviar al mandante' : 'Lo resuelvo yo'}</button>}
+          {!r.gestion && tarea && !compacto && <Cargar destino={{ step_id: tarea.step }} documento={`${tarea.documento || 'respaldo'} de ${tarea.nombre}`} onCargar={cargar} />}
+        </>}
+      </div>
+    </div>
+  )
+}
+
+function MandanteOt() {
+  const { s } = useApp()
+  const revisadas = s.edp.lineas.filter((l) => l.revision.estado !== 'pendiente' || l.revision.respuesta_ot)
+  const pend = new Map(s.mandante_por_gestionar.map((r) => [r.codigo, r]))
+  const lecciones = [...(s.lecciones || [])].reverse()
+  return (
+    <>
+      <div className="card">
+        <h3>Revisión del mandante · EDP N° {s.edp.numero}</h3>
+        {!revisadas.length && <p className="muted">El mandante aún no revisa este EDP. Cuando apruebe, observe, pida respaldo o rechace una partida, lo verás aquí para gestionarlo.</p>}
+        {revisadas.map((l) => {
+          const r = pend.get(l.codigo)
+          if (r) return <GestionMandante key={l.codigo} r={r} linea={l} />
+          const rv = l.revision
+          return (
+            <div key={l.codigo} className="item quieto">
+              <div className="item-k">{rv.estado === 'pendiente' ? 'Reenviada' : EST[rv.estado]}</div>
+              <div className="item-b"><b>{l.codigo} · {l.descripcion}</b>
+                {rv.comentario && <p className="comment">“{rv.comentario}”</p>}
+                {rv.respuesta_ot && <p className="muted">Respondiste: {rv.respuesta_ot}{rv.anterior?.comentario ? ` (el mandante había dicho: «${rv.anterior.comentario}»)` : ''}</p>}
+                {rv.gestion?.como === 'capataz' && <p className="muted">Pedido a {rv.gestion.capataz} a las {rv.gestion.hora}; Rito le hace seguimiento.</p>}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="card">
+        <h3>Lo que Rito aprendió del mandante</h3>
+        <p className="muted">Cada comentario del mandante queda como lección. Rito la usa al revisar el próximo EDP y te avisa antes del corte.</p>
+        <ul className="lecciones">{lecciones.map((l) => (
+          <li key={l.id} className={l.nueva ? 'nueva' : ''}>
+            <span className="tag">{l.id}{l.nueva ? ' · nueva' : ''}</span>
+            <div><b>{l.que}</b><small className="muted">{l.fuente} · {l.impacto}</small><small>Qué hace Rito: {l.prevencion}</small></div>
+          </li>))}</ul>
+      </div>
+    </>
+  )
+}
+
 function Oficina() {
   const { s, run, runAgent, setRol } = useApp()
   const e = s.edp, t = e.totales, a = s.analisis_edp
   const step = (id) => s.steps.find((x) => x.id === id)
   const escalados = s.pedidos.filter((p) => p.escalado && p.estado === 'pedido')
   const [abrir, setAbrir] = useState(false)
+  const [tab, setTab] = usePestana('rito-ot-pestana', 'revisar')
+  const r = s.validacion.resumen
+  const linea = (c) => e.lineas.find((l) => l.codigo === c)
+  const tabs = [
+    { id: 'revisar', texto: 'Por revisar', n: s.bandeja_total },
+    { id: 'edp', texto: 'Validación del EDP', n: r.bloqueadas },
+    { id: 'mandante', texto: 'Mandante', n: s.mandante_por_gestionar.length },
+    { id: 'avance', texto: 'Avance y BIM' },
+  ]
   return (
     <div className="ot">
       <div className="ot-main">
@@ -790,17 +914,9 @@ function Oficina() {
           <h2>{s.bandeja_total ? `Tienes ${s.bandeja_total} ${s.bandeja_total === 1 ? 'cosa' : 'cosas'} por revisar` : 'Bandeja al día'}</h2>
           <p className="muted">Nadie armó planillas: el agente juntó solo lo que necesita una decisión humana.</p>
         </div>
+        <Pestanas id="ot" etiqueta="Oficina técnica" tabs={tabs} actual={tab} onCambiar={setTab} />
 
-        <ValidacionEdp />
-
-        {escalados.map((p) => (
-          <div key={'e' + p.id} className="item alta">
-            <div className="item-k alerta">Documento sin respuesta</div>
-            <div className="item-b"><b>{p.documento}: {step(p.step_id)?.nombre}</b>
-              <p className="muted">Rito se lo pidió a {p.capataz} a las {p.hora} y le recordó a las {p.recordado}. Llama al supervisor o carga el documento en la validación del EDP.</p></div>
-          </div>
-        ))}
-
+        {tab === 'revisar' && <Panel id="ot" tab="revisar">
         {s.pendientes.map((ev) => (
           <div key={ev.id} className="item">
             <div className="item-k val">Validar avance</div>
@@ -814,6 +930,17 @@ function Oficina() {
               <button className="btn primary" onClick={() => run(() => post(`/api/validacion/${ev.id}`, { accion: 'confirmar' }))}><Icon n="check" s={16} /> Validar</button>
               <button className="btn" onClick={async () => { const motivo = await askText('¿Por qué la rechazas?', 'El motivo le llega al capataz por chat.'); if (motivo !== null) run(() => post(`/api/validacion/${ev.id}`, { accion: 'rechazar', motivo })) }}>Rechazar</button>
             </div>
+          </div>
+        ))}
+
+        {s.mandante_por_gestionar.map((m) => <GestionMandante key={'m' + m.codigo} r={m} linea={linea(m.codigo)} compacto />)}
+
+        {escalados.map((p) => (
+          <div key={'e' + p.id} className="item alta">
+            <div className="item-k alerta">Documento sin respuesta</div>
+            <div className="item-b"><b>{p.documento}: {step(p.step_id)?.nombre}</b>
+              <p className="muted">Rito se lo pidió a {p.capataz} a las {p.hora} y le recordó a las {p.recordado}. Llama al supervisor o carga el documento en la validación del EDP.</p></div>
+            <div className="item-a"><button className="btn" onClick={() => setTab('edp')}>Ir a la validación</button></div>
           </div>
         ))}
 
@@ -850,18 +977,23 @@ function Oficina() {
             </div>
           )
         })}
+        {!s.bandeja_total && <div className="item ghost"><div className="item-b"><b>No hay avances por validar ni pedidos del mandante.</b><p className="muted">Lo que reporten los capataces aparece aquí al tiro.</p></div></div>}
         {!a && <div className="item ghost"><div className="item-b"><b>El EDP del mes ya está calculado.</b><p className="muted">Pídele al agente financiero que lo revise: te dirá qué observaría el mandante y qué falta antes del corte.</p></div>
           <div className="item-a"><button className="btn primary" onClick={() => runAgent('El agente financiero está revisando el EDP', '/api/edp/generar')}><Icon n="spark" s={16} /> Revisar con IA</button></div></div>}
+        </Panel>}
 
-        <div className="card">
-          <div className="card-h"><h3>Avance por área</h3><button className="link" onClick={() => setAbrir(!abrir)}>{abrir ? 'Ver menos' : 'Ver paquetes'}</button></div>
-          <Areas abrir={abrir} />
-        </div>
-
-        <div className="card">
-          <div className="card-h"><h3>Modelo BIM por AWP</h3><small className="muted">Color según avance del chat de terreno</small></div>
-          <Bim rollup={s.rollup} cwas={s.plan.cwas} partidas={s.partidas} />
-        </div>
+        {tab === 'edp' && <Panel id="ot" tab="edp"><ValidacionEdp /></Panel>}
+        {tab === 'mandante' && <Panel id="ot" tab="mandante"><MandanteOt /></Panel>}
+        {tab === 'avance' && <Panel id="ot" tab="avance">
+          <div className="card">
+            <div className="card-h"><h3>Modelo BIM por AWP</h3><small className="muted leyenda-foto">Color según avance · <Icon n="camera" s={14} /> fotos de terreno</small></div>
+            <Bim rollup={s.rollup} cwas={s.plan.cwas} partidas={s.partidas} fotos={s.fotos_iwp} onFoto={verFoto} />
+          </div>
+          <div className="card">
+            <div className="card-h"><h3>Avance por área</h3><button className="link" onClick={() => setAbrir(!abrir)}>{abrir ? 'Ver menos' : 'Ver paquetes'}</button></div>
+            <Areas abrir={abrir} />
+          </div>
+        </Panel>}
       </div>
 
       <aside className="ot-side">
@@ -1034,12 +1166,13 @@ function Mandante() {
                 <button key={i} className="thumb" title={`${fecha(f.fecha)} ${f.hora || ''} · ${f.texto || ''}`} onClick={() => verFoto(f.url, `${fecha(f.fecha)} ${f.hora || ''} · ${f.texto || ''}`)}><img src={f.url} alt="Foto de respaldo" /></button>))}</div>}
               {l.faltantes.length > 0 && <span className="tag warn">Falta {l.faltantes.map((f) => minus(f.documento)).join(', ')}</span>}
               {l.revision.comentario && <p className="comment">“{l.revision.comentario}”</p>}
+              {l.revision.respuesta_ot && <p className="respuesta-ot"><b>Oficina técnica respondió:</b> {l.revision.respuesta_ot}{l.revision.anterior?.comentario ? <small className="muted"> · Tu comentario anterior: «{l.revision.anterior.comentario}»</small> : null}</p>}
             </div>
             <div className="line-b">
               <span className={'state ' + l.revision.estado}>{EST[l.revision.estado]}</span>
               <div className="acc">{ACC.map(([id, lab]) => (
                 <button key={id} className={'btn sm ' + (l.revision.estado === id ? 'on ' + id : '')} onClick={async () => {
-                  const c = id === 'aprobada' ? '' : await askText(lab, id === 'respaldo' ? 'El agente se lo pedirá a la cuadrilla por chat.' : 'Tu comentario queda registrado en la partida.')
+                  const c = id === 'aprobada' ? '' : await askText(lab, id === 'observada' ? 'Oficina técnica verá tu comentario y Rito lo tendrá en cuenta en los próximos EDP.' : 'Oficina técnica lo verá en su bandeja: lo resuelve o se lo pide a la cuadrilla.')
                   if (c !== null) run(() => post(`/api/edp/linea/${l.codigo}`, { accion: id, comentario: c }))
                 }}>{lab}</button>))}</div>
             </div>
