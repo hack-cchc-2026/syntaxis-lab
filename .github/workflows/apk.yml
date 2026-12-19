@@ -31,6 +31,10 @@ jobs:
       VITE_API_BASE: ${{ inputs.api_url || vars.RITO_API_URL || 'https://syntaxis-lab.vercel.app' }}
       # La APK es solo Rito para el capataz: chat para marcar avances, sin las demás vistas
       VITE_SOLO_CAPATAZ: '1'
+      # Número de compilación: se ve en la app junto a la versión de frontend/package.json y es el versionCode
+      RITO_BUILD: ${{ github.run_number }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -44,6 +48,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Versión
+        id: version
+        run: echo "version=$(node -p "require('./frontend/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Web compilada para el teléfono
         run: npm ci && npm run build
         working-directory: frontend
@@ -77,8 +84,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          VERSION: ${{ needs.apk.outputs.version }}
+          BUILD: ${{ github.run_number }}
         run: |
           gh release view apk -R "$REPO" >/dev/null 2>&1 || gh release create apk -R "$REPO" --prerelease \
             --target "${{ github.sha }}" --title "Rito APK (demo)" \
             --notes "APK de depuración de Rito. Se reemplaza con cada cambio en develop o main."
           gh release upload apk rito.apk -R "$REPO" --clobber
+          gh release edit apk -R "$REPO" --title "Rito APK v$VERSION ($BUILD)" \
+            --notes "APK de depuración de Rito, versión $VERSION, compilación $BUILD (commit ${GITHUB_SHA::7}). Se reemplaza con cada cambio en develop o main. La versión se ve en la app, arriba a la derecha del chat."

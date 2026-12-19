@@ -23,6 +23,9 @@
 - [x] 5.1 Adjuntar fotos, videos, PDF y planillas (.xlsx, .csv) en el chat del capataz y en "Pregúntale a la obra" (RF-MOV-03, RF-AGT-02): el video viaja como cuadros, el PDF como documento y la planilla como texto; verificar con `npm test` en `frontend/` y en la raíz
 - [x] 5.2 Notas de voz transcritas en el teléfono (Web Speech API en el navegador, reconocedor del sistema en Android) (RF-MOV-03, RF-AGT-02); verificar grabando una nota en la vista Capataz
 - [x] 5.3 La APK muestra solo el chat de Rito y las tareas del día del capataz (RF-ROL-07, RF-MOV-11); verificar en la web con `?capataz`
+- [x] 5.4 La foto es sugerida, no obligatoria (RF-MOV-03, RF-MOV-04): si el capataz cuenta por texto o voz qué hizo, Rito lo anota y queda para que el supervisor lo valide (sin foto ni documento nunca se valida solo); verificar con `npm test` en `frontend/` (`reporte-sin-foto.test.js`)
+- [x] 5.5 Las notas de voz se envían en la APK (RF-MOV-03): el `stop()` del plugin de voz no responde en Android, así que no se espera; cada tramo de habla se suma sin repetirse y, si algo no responde, se manda lo transcrito; verificar grabando una nota en la APK
+- [x] 5.6 Versión visible (RF-UI-01): la web y la APK muestran `v<versión de frontend/package.json>` y la APK su número de compilación, que también es su versionCode y va en el título del release `apk`
 
 ## 6. Validación del EDP y avances en vivo
 

@@ -77,6 +77,10 @@ function AvisoVivo({ chat }) {
   }, [chat])
   return <div className="aviso-vivo" role="status" aria-live="polite">{aviso && <><span className="punto" aria-hidden="true" /><b>En vivo</b><span>{(chat && aviso.texto_capataz) || aviso.texto}</span></>}</div>
 }
+// Versión de la app (package.json) y, en la APK, su número de compilación
+const ENV = import.meta.env
+const VERSION = `v${ENV.VITE_VERSION}${ENV.VITE_BUILD ? ` (${ENV.VITE_BUILD})` : ''}`
+const Version = ({ corta }) => <small className="version" title={ENV.VITE_COMMIT ? `Commit ${ENV.VITE_COMMIT}` : undefined}>{corta ? VERSION : `Rito ${VERSION}`}</small>
 const EnVivo = ({ v }) => v?.conectado ? <span className="chip-vivo" title="Los avances se sincronizan entre el teléfono y la web"><span className="punto" aria-hidden="true" />En vivo</span> : null
 
 function Grabando({ voz }) {
@@ -177,6 +181,7 @@ export default function App() {
           </nav>
           <div className="tools">
             <EnVivo v={s.vivo} />
+            <Version />
             <button className="btn chip" onClick={() => setShowCfg(true)} title="Modelo y esfuerzo de la IA">
               <i className={cfg.has_key ? 'dot on' : 'dot'} />{cfg.has_key ? `${shortModel(cfg.model)} · ${cfg.effort}` : 'IA simulada'}<Icon n="cog" s={16} />
             </button>
@@ -279,7 +284,7 @@ function Capataz() {
         <div className="card soft">
           <h3>Cómo funciona</h3>
           <ol className="how">
-            <li>El capataz le manda a Rito una foto y una frase, como en WhatsApp.</li>
+            <li>El capataz le cuenta a Rito qué hizo (texto, nota de voz o foto), como en WhatsApp.</li>
             <li>Rito la compara con el criterio de aceptación de la tarea y la marca, o pregunta lo que falta.</li>
             <li>Si no hubo avance, registra la causa y propone otra tarea lista para hoy.</li>
             <li>Lo validado sube el avance de la obra. El capataz solo ve avance y tareas, nunca montos.</li>
@@ -349,7 +354,7 @@ function RitoCard({ chat, tu }) {
   const pose = act?.path === '/api/evidencia' ? 'piensa' : poseDe(last)
   const P = POSES[pose]
   const lineas = {
-    saluda: `Hola ${tu.capataz.split(' ')[0]}. Mándame una foto y una frase cuando termines algo; yo anoto el avance.`,
+    saluda: `Hola ${tu.capataz.split(' ')[0]}. Cuéntame cuando termines algo, por escrito o con una nota de voz, y yo anoto el avance. Con una foto, el supervisor lo valida más rápido.`,
     piensa: 'Estoy revisando lo que me mandaste contra el criterio de la tarea.',
     celebra: 'Tarea cerrada y avance arriba. Sigamos con la próxima.',
     lluvia: 'Con lluvia no se iza, pero hay tareas bajo techo listas para hoy.',
@@ -374,6 +379,7 @@ function Phone({ c, tu, chat, draft, setDraft }) {
   const [files, setFiles] = useState([])
   const [muestras, setMuestras] = useState([])
   const voz = useNotaDeVoz()
+  const [cerrandoVoz, setCerrandoVoz] = useState(false)
   const end = useRef(null)
   const input = useRef(null)
   const busy = act?.path === '/api/evidencia'
@@ -383,7 +389,11 @@ function Phone({ c, tu, chat, draft, setDraft }) {
 
   const addSample = async (m) => { const b = await (await fetch(m.url)).blob(); setFiles((f) => [...f, new File([b], m.nombre + '.jpg', { type: 'image/jpeg' })]) }
   const send = async (texto = draft) => {
-    const audio = voz.grabando ? await voz.terminar() : null
+    let audio = null
+    if (voz.grabando) {
+      setCerrandoVoz(true)
+      audio = await voz.terminar().finally(() => { setCerrandoVoz(false); input.current?.focus() })
+    }
     if (audio && !audio.texto && !texto && !files.length) { voz.setError('No te entendí. Graba de nuevo más cerca del teléfono o escribe el mensaje.'); return }
     if (!texto && !files.length && !audio) return
     const fd = new FormData()
@@ -399,7 +409,7 @@ function Phone({ c, tu, chat, draft, setDraft }) {
 
   return (
     <div className="phone">
-      <div className="phone-top"><img className="rface" src={POSES[busy ? 'piensa' : 'saluda'].cara} alt="" /><div><b>Rito, tu amigo de obra</b><small>{busy ? 'escribiendo…' : 'en línea'}</small></div></div>
+      <div className="phone-top"><img className="rface" src={POSES[busy ? 'piensa' : 'saluda'].cara} alt="" /><div><b>Rito, tu amigo de obra</b><small>{busy ? 'escribiendo…' : 'en línea'}</small></div>{SOLO_CAPATAZ && <Version corta />}</div>
       <div className="msgs">
         {chat.map((m, i) => (
           <React.Fragment key={m.id}>
@@ -423,22 +433,23 @@ function Phone({ c, tu, chat, draft, setDraft }) {
         {busy && <div className="mrow bot"><img className="rface" src={POSES.piensa.cara} alt="" /><div className="msg bot typing"><div className="dots"><i /><i /><i /></div><small className="muted">{act.pasos.at(-1) || 'Leyendo…'}</small></div></div>}
         <div ref={end} />
       </div>
-      {last?.sugerencias?.length > 0 && !busy && <div className="quick sug">{last.sugerencias.map((q) => <button key={q} onClick={() => send(q)}>{q}</button>)}</div>}
-      <div className="quick">{RAPIDAS.map(([l, t]) => <button key={l} onClick={() => (t.endsWith('?') ? send(t) : setDraft(t))}>{l}</button>)}</div>
+      {last?.sugerencias?.length > 0 && !busy && <div className="quick sug">{last.sugerencias.map((q) => <button key={q} disabled={cerrandoVoz} onClick={() => send(q)}>{q}</button>)}</div>}
+      <div className="quick">{RAPIDAS.map(([l, t]) => <button key={l} disabled={cerrandoVoz} onClick={() => (t.endsWith('?') ? send(t) : setDraft(t))}>{l}</button>)}</div>
       <PorEnviar files={files} setFiles={setFiles} />
-      <div className="samples"><span>Fotos de prueba</span>{muestras.map((m) => <button key={m.nombre} onClick={() => addSample(m)} title={m.nombre.replace(/-/g, ' ')}><img src={m.url} alt={m.nombre.replace(/-/g, ' ')} /></button>)}</div>
+      <div className="samples"><span>Fotos de prueba</span>{muestras.map((m) => <button key={m.nombre} disabled={cerrandoVoz} onClick={() => addSample(m)} title={m.nombre.replace(/-/g, ' ')}><img src={m.url} alt={m.nombre.replace(/-/g, ' ')} /></button>)}</div>
       {voz.error && <p className="voz-error" role="alert">{voz.error}</p>}
+      <span className="sr-only" role="status">{cerrandoVoz ? 'Transcribiendo tu nota de voz' : ''}</span>
       <div className="composer">
         {voz.grabando ? <>
           <button className="clip" aria-label="Descartar nota de voz" onClick={voz.cancelar}><Icon n="x" /></button>
           <Grabando voz={voz} />
         </> : <>
-          <label className="clip" title="Sacar foto"><Icon n="camera" /><input type="file" accept="image/*" capture="environment" aria-label="Sacar foto" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
-          <label className="clip" title="Adjuntar foto, video, PDF o Excel"><Icon n="clip" /><input type="file" accept={ACEPTA} multiple aria-label="Adjuntar archivos" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
-          <input id="msg-capataz" ref={input} value={draft} placeholder="Escribe un mensaje" onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && send()} />
+          <label className="clip" title="Sacar foto"><Icon n="camera" /><input type="file" accept="image/*" capture="environment" aria-label="Sacar foto" disabled={cerrandoVoz} onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
+          <label className="clip" title="Adjuntar foto, video, PDF o Excel"><Icon n="clip" /><input type="file" accept={ACEPTA} multiple aria-label="Adjuntar archivos" disabled={cerrandoVoz} onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
+          <input id="msg-capataz" ref={input} value={draft} placeholder={cerrandoVoz ? 'Transcribiendo…' : 'Escribe un mensaje'} readOnly={cerrandoVoz} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && !cerrandoVoz && send()} />
         </>}
         {!voz.grabando && !draft && !files.length && vozDisponible
-          ? <button className="sendbtn" aria-label="Grabar nota de voz" disabled={busy} onClick={voz.grabar}><Icon n="mic" /></button>
+          ? <button className="sendbtn" aria-label="Grabar nota de voz" disabled={busy || cerrandoVoz} onClick={voz.grabar}><Icon n="mic" /></button>
           : <button className="sendbtn" aria-label={voz.grabando ? 'Enviar nota de voz' : 'Enviar'} disabled={busy || (!draft && !files.length && !voz.grabando)} onClick={() => send()}><Icon n="send" /></button>}
       </div>
     </div>

@@ -56,38 +56,48 @@ function dictadoWeb(onTexto) {
   }
 }
 
-// Dictado en la app Android con el reconocedor del sistema
+// Dictado en la app Android con el reconocedor del sistema. Android corta tras un silencio: se vuelve a partir
+// mientras siga grabando y cada tramo se suma al texto.
 async function dictadoNativo(onTexto) {
   const { SpeechRecognition } = await import('@capacitor-community/speech-recognition')
   const p = await SpeechRecognition.requestPermissions()
   if (p.speechRecognition !== 'granted') throw new Error('Sin permiso de micrófono. Actívalo en los ajustes de la app.')
   const { available } = await SpeechRecognition.available()
   if (!available) throw new Error('Este teléfono no tiene reconocimiento de voz. Escribe el mensaje.')
-  let previo = '',
-    actual = '',
+  // Cada tramo de habla es una entrada. Un tramo nuevo parte cuando el capataz vuelve a hablar ('started'):
+  // así el resultado final de un tramo, que llega después de que Android lo cierra, lo corrige y no se repite.
+  const tramos = []
+  let i = 0,
     vivo = true
+  const texto = () => tramos.filter(Boolean).join(' ').trim()
   const empezar = () =>
     SpeechRecognition.start({ language: 'es-CL', partialResults: true, popup: false, maxResults: 1 }).catch(() => {})
   await SpeechRecognition.removeAllListeners()
   await SpeechRecognition.addListener('partialResults', (d) => {
-    actual = d.matches?.[0] || actual
-    onTexto(`${previo} ${actual}`.trim())
+    const t = d.matches?.[0]
+    if (!t) return
+    tramos[i] = t
+    onTexto(texto())
   })
   await SpeechRecognition.addListener('listeningState', (d) => {
-    if (d.status !== 'stopped') return
-    previo = `${previo} ${actual}`.trim()
-    actual = ''
-    if (vivo) empezar()
+    if (d.status === 'started') {
+      if (tramos[i]) i = tramos.length
+    } else if (d.status === 'stopped' && vivo) {
+      // Se deja llegar el resultado final del tramo antes de volver a escuchar
+      setTimeout(() => vivo && empezar(), 300)
+    }
   })
   empezar()
   return {
     parar: async () => {
       vivo = false
-      await SpeechRecognition.stop().catch(() => {})
-      await SpeechRecognition.removeAllListeners()
-      return `${previo} ${actual}`.trim()
+      // En Android, stop() del plugin nunca responde: no se espera, solo se da tiempo al resultado final
+      SpeechRecognition.stop().catch(() => {})
+      await new Promise((r) => setTimeout(r, 700))
+      SpeechRecognition.removeAllListeners().catch(() => {})
+      return texto()
     },
-    texto: () => `${previo} ${actual}`.trim(),
+    texto,
   }
 }
 
@@ -108,6 +118,9 @@ async function grabadora() {
       }),
   }
 }
+
+const conTope = (promesa, porDefecto, ms = 2500) =>
+  Promise.race([promesa.catch(() => porDefecto), new Promise((r) => setTimeout(() => r(porDefecto), ms))])
 
 // Hook: grabar() empieza; terminar() devuelve { texto, segundos, url }; cancelar() descarta.
 export function useNotaDeVoz() {
@@ -155,7 +168,8 @@ export function useNotaDeVoz() {
     ref.current = null
     setGrabando(null)
     if (!r || !g) return null
-    const [texto, url] = await Promise.all([r.d ? r.d.parar() : '', r.g ? r.g.parar() : ''])
+    // Si el dictado o la grabadora no responden, igual se manda lo que se alcanzó a transcribir
+    const [texto, url] = await Promise.all([r.d ? conTope(r.d.parar(), '') : '', r.g ? conTope(r.g.parar(), '') : ''])
     const segundos = Math.max(1, Math.round((Date.now() - g.inicio) / 1000))
     return { texto: (texto || g.texto || '').trim(), segundos, url }
   }

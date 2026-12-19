@@ -20,6 +20,7 @@ const MUESTRAS = [
   ...FOTOS_TERRENO,
 ]
 const UMBRAL_CONFIANZA = 0.8
+const CONFIANZA_SIN_FOTO = 0.7 // un reporte sin foto ni documento nunca se valida solo
 const UMBRAL_MONTO = 60_000_000
 const CORTE_ANTERIOR = '2026-11-25'
 const CORTE_ACTUAL = '2026-12-25'
@@ -291,10 +292,11 @@ Clima: avisa en una frase cuando el pronóstico afecte lo que reporta o lo que s
 Clasifica el mensaje:
 - "marcada": la evidencia calza claramente con UNA tarea de su lista. Estima el avance acumulado (0 a 1). Felicita breve y dile qué sigue.
 - "ambigua": calza con 2 o 3 tareas; entrega candidatos y pregunta cuál es.
-- "insuficiente": la evidencia no permite verificar el criterio (foto borrosa, no se ve, falta protocolo); pide exactamente lo que falta y por qué importa para cerrar la tarea.
+- "insuficiente": no se entiende a qué tarea corresponde ni cuánto avanzó, o la foto contradice lo que dice; pregunta exactamente lo que falta.
 - "sin_avance": dice que no pudo avanzar o avanzó menos. Registra la causa (y si es imputable al mandante: falta de información, planos, permisos o cambios), lamenta el problema en una frase y PROPÓN DE INMEDIATO 2 o 3 tareas alternativas de la lista "alternativas_posibles" (si la causa es clima, solo las que se pueden hacer bajo techo), cada una con un motivo corto (por ejemplo, se puede hacer bajo techo o adelanta lo que viene). No esperes que te las pida.
 - "consulta": pregunta qué hacer o pide información; responde con sus tareas priorizadas en una lista corta.
 - "no_planificado": trabajo que no está en su plan (le pidieron algo adicional o una tarea nueva). Avisa que quedó como tarea nueva propuesta para oficina técnica, que le asigna la partida de la BMP y la aprueba, y que no la ejecute sin la orden.
+La foto es SUGERIDA, nunca obligatoria: si el capataz dice (por texto o nota de voz) que trabajó, avanzó o terminó una tarea, anótalo como "marcada" (o "ambigua" si calza con varias) con el avance que indica, aunque no mande foto. Sin foto, la confianza va hasta 0,7: lo valida el supervisor. En ese caso dile que quedó anotado y sugiere en una frase, sin exigir, que mande una foto para que el supervisor lo valide más rápido.
 Reglas: solo usa ids de las listas entregadas. Si la imagen es el protocolo, acta o reporte que la tarea exige, marca es_documento_exigido. Las cuadrillas trabajan por turnos: considera la entrega del turno anterior y, si la tarea no está permitida en este turno, marca infringe_restriccion_turno y avisa que queda para el supervisor.
 PERMISOS: el capataz NO ve montos, precios, pesos, valores ni el estado de pago (EDP). Nunca los menciones, ni en la respuesta ni en los motivos ni en las sugerencias: habla de avance, tareas, evidencia, seguridad y metas del turno.
 respuesta: el mensaje al capataz, máximo 4 líneas, puede usar **negritas** y listas cortas. sugerencias: 2 o 3 respuestas rápidas útiles. razon: una frase para el supervisor. ${ESTILO}`
@@ -331,11 +333,14 @@ function ejecucionSimulada(texto, nimg, ctx, turno, alts) {
     const av = pm ? +pm[1] / 100 : listo || doc ? Math.max(1, s.avance) : Math.min(s.avance + 0.25, 1)
     const inf = turno === 'N' && s.etapa.startsWith('Izaje')
     const sig = ctx.find((x) => x.iwp === s.iwp && x.id > s.id)
+    const sigue = sig ? ` Lo que sigue es **${sig.etapa.toLowerCase()}**${/Protocolo|Reporte|Acta/.test(sig.evidencia_exigida) ? `; acuérdate de que pide ${sig.evidencia_exigida.toLowerCase()}` : ''}.` : ''
     return { ...base, resultado: 'marcada', step_id: s.id, avance_reportado: av, confianza: 0.82, es_documento_exigido: doc, infringe_restriccion_turno: inf,
-      respuesta: inf ? `Recibido, pero los izajes van en turno día: queda para revisión del supervisor.` : `Buena, **${s.etapa}** queda en ${Math.round(av * 100)}%.${sig ? ` Lo que sigue es **${sig.etapa.toLowerCase()}**; ${/Protocolo|Reporte|Acta/.test(sig.evidencia_exigida) ? `acuérdate de que pide ${sig.evidencia_exigida.toLowerCase()}.` : 'mándame foto cuando esté.'}` : ''}`,
+      respuesta: inf ? `Recibido, pero los izajes van en turno día: queda para revisión del supervisor.`
+        : nimg ? `Buena, **${s.etapa}** queda en ${Math.round(av * 100)}%.${sigue}`
+        : `Anotado: **${s.etapa}** en ${Math.round(av * 100)}%. Si puedes, mándame una foto y el supervisor lo valida más rápido.${sigue}`,
       sugerencias: sig ? [`Partimos con ${sig.etapa.toLowerCase()}`, '¿Qué hago ahora?'] : ['¿Qué hago ahora?'] }
   }
-  if (!texto && !nimg) return { ...base, resultado: 'insuficiente', respuesta: 'No me llegó nada. Mándame una foto y una frase.' }
+  if (!texto && !nimg) return { ...base, resultado: 'insuficiente', respuesta: 'No me llegó nada. Cuéntame qué hiciste (por escrito o con una nota de voz) y, si puedes, mándame una foto.' }
   let c = sc.filter(([n]) => n > 0).slice(0, 3).map(([, s]) => s.id)
   if (!c.length) c = sc.slice(0, 2).map(([, s]) => s.id)
   return { ...base, resultado: 'ambigua', avance_reportado: listo || doc ? 1 : 0.5, confianza: 0.5, candidatos: c, es_documento_exigido: doc, respuesta: 'Para anotarlo bien, ¿a cuál de estas tareas corresponde?' }
@@ -354,7 +359,7 @@ function nuevo() {
     const dia = t.id === 'D'
     const primera = tareasHoy(D.steps, c.id)[0]
     chats[`${c.id}-${t.id}`] = [{ id: nid(), de: 'agente', fecha: D.HOY, hora: dia ? '07:30' : '19:30', resultado: 'saludo',
-      texto: `${dia ? 'Buenos días' : 'Buenas noches'} ${t.capataz.split(' ')[0]}. Soy Rito, tu amigo de obra.${primera ? ` Lo más importante de tu ${D.TURNOS[t.id].nombre.toLowerCase()}: **${primera.etapa.toLowerCase()}, ${primera.iwp_nombre}**.` : ''} Cuando termines algo, mándame una foto y una frase; yo me encargo del resto.`,
+      texto: `${dia ? 'Buenos días' : 'Buenas noches'} ${t.capataz.split(' ')[0]}. Soy Rito, tu amigo de obra.${primera ? ` Lo más importante de tu ${D.TURNOS[t.id].nombre.toLowerCase()}: **${primera.etapa.toLowerCase()}, ${primera.iwp_nombre}**.` : ''} Cuando termines algo, cuéntamelo por escrito o con una nota de voz (con foto si puedes); yo me encargo del resto.`,
       sugerencias: ['¿Qué tareas me tocan hoy?'] }]
   }
   for (const k of Object.keys(IWP)) if (IWP[k].nuevo) delete IWP[k]
@@ -749,7 +754,10 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
       out = ejecucionSimulada(dicho, adj.imagenes.length + adj.documentos.length, ctx, turno, alts)
     }
     emit({ type: 'step', text: 'Actualizando el avance de la obra' })
-    const ev = { id: nid(), cuadrilla: crew.id, turno, chat: key, fecha: D.HOY, hora: now(), infringe_turno: !!out.infringe_restriccion_turno, texto: dicho, imagenes: imgs.map((i) => i.url),
+    // La foto es sugerida, no obligatoria: sin respaldo el avance se anota igual y lo valida oficina técnica
+    const conRespaldo = adj.imagenes.length + adj.documentos.length > 0
+    if (!conRespaldo) { out.confianza = Math.min(out.confianza || 0, CONFIANZA_SIN_FOTO); if (out.resultado === 'marcada') out.razon = `Reportado sin foto. ${out.razon || ''}`.trim() }
+    const ev = { id: nid(), cuadrilla: crew.id, con_respaldo: conRespaldo, turno, chat: key, fecha: D.HOY, hora: now(), infringe_turno: !!out.infringe_restriccion_turno, texto: dicho, imagenes: imgs.map((i) => i.url),
       resultado: out.resultado, step_id: out.step_id, avance: out.avance_reportado, confianza: out.confianza, doc: !!out.es_documento_exigido, razon: out.razon, estado: 'info' }
     const msg = { id: nid(), de: 'agente', hora: now(), texto: out.respuesta, meta, resultado: out.resultado, ev: ev.id, sugerencias: (out.sugerencias || []).slice(0, 3) }
     if (out.resultado === 'marcada' && out.step_id) decidir(ev, msg)
@@ -776,10 +784,10 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     const ev = S.evidencias.find((e) => mismo(e.id, b.ev)); const st = step(b.step_id); const chat = S.chats[ev.chat]
     chat.forEach((m) => { if (m.ev === ev.id) delete m.botones })
     chat.push({ id: nid(), de: 'capataz', hora: now(), texto: st.nombre })
-    ev.step_id = st.id; ev.confianza = Math.max(ev.confianza, 0.9); if (ev.avance <= st.avance) ev.avance = 1
+    ev.step_id = st.id; ev.confianza = ev.con_respaldo === false ? CONFIANZA_SIN_FOTO : Math.max(ev.confianza, 0.9); if (ev.avance <= st.avance) ev.avance = 1
     const msg = { id: nid(), de: 'agente', hora: now(), texto: `Listo, anotado.` }
     decidir(ev, msg)
-    if (ev.estado === 'pendiente') msg.texto = 'Recibido. Queda pendiente de validación del supervisor; te aviso apenas lo confirme.'
+    if (ev.estado === 'pendiente') msg.texto = ev.con_respaldo === false ? 'Anotado. Queda para que el supervisor lo valide; si puedes, mándame una foto y lo valida más rápido.' : 'Recibido. Queda pendiente de validación del supervisor; te aviso apenas lo confirme.'
     chat.push(msg); return { ok: true }
   },
   'POST /api/cnc/alternativa': (b) => {
