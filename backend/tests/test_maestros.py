@@ -393,3 +393,40 @@ def test_personas_del_proyecto_con_sus_roles(cliente, ot, como, crear_persona, p
     assert doble["roles"] == ["capataz"]
     assert all(p["correo"].endswith("@prueba.example") for p in personas)
     assert cliente.get(f"/proyectos/{pcs}/personas", headers=como("capataz")).status_code == 403
+
+
+def test_capataz_por_turno_exige_rol_capataz(cliente, ot, pcs, crear_persona) -> None:
+    turno = cliente.post(
+        f"/proyectos/{pcs}/turnos",
+        json={"codigo": "D", "nombre": "Día", "inicio": "08:00", "fin": "20:00"},
+        headers=ot,
+    ).json()["id"]
+    cuadrilla = cliente.post(
+        f"/proyectos/{pcs}/cuadrillas",
+        json={"codigo": "C1", "nombre": "A", "especialidad": "E"},
+        headers=ot,
+    ).json()["id"]
+    planificador = crear_persona("plan@prueba.example", {"PCS": "planificacion"})
+
+    respuesta = cliente.post(
+        f"/cuadrillas/{cuadrilla}/asignaciones",
+        json={"turno_id": turno, "capataz_id": planificador.id},
+        headers=ot,
+    )
+
+    assert respuesta.status_code == 422
+    detalle = respuesta.json()["detail"][0]
+    assert detalle["campo"] == "capataz_id"
+    assert detalle["mensaje"] == "Debe tener el rol capataz en este proyecto"
+
+
+def test_precio_maximo_se_devuelve_exacto(cliente, ot, pcs) -> None:
+    contrato = _contrato(cliente, ot, pcs).json()["id"]
+
+    maximo = _partida(cliente, ot, contrato, precio_unitario="9999999999999.99")
+    assert maximo.status_code == 201, maximo.text
+    assert repr(maximo.json()["precio_unitario"]) == "9999999999999.99"
+
+    excedido = _partida(cliente, ot, contrato, codigo="E-02", precio_unitario="10000000000000")
+    assert excedido.status_code == 422
+    assert excedido.json()["detail"][0]["campo"] == "precio_unitario"

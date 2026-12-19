@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.acceso import ContextoAcceso, requiere
 from app.db import Base, get_db
 from app.errores import detalle_campo
-from app.models import Auditoria, Perfil, Persona, Proyecto
+from app.models import Auditoria, Perfil, Persona, Proyecto, Rol
 
 Db = Annotated[Session, Depends(get_db)]
 Validador = Callable[[dict[str, Any]], list[tuple[str, str]]]
@@ -52,6 +52,8 @@ class Mantenedor:
     alcance_unico: str | None = "proyecto_id"
     # Campo -> modelo referido; se exige que exista y sea del mismo proyecto.
     referencias: dict[str, type[Base]] = field(default_factory=dict)
+    # Campo que apunta a Persona -> rol que debe tener en el proyecto (por ejemplo, capataz).
+    rol_requerido: dict[str, str] = field(default_factory=dict)
     orden: tuple[str, ...] = ("codigo",)
     describir: Callable[[Any], str] = lambda o: f"{o.codigo}: {o.nombre}"
     validar: Validador | None = None
@@ -111,16 +113,22 @@ def validar_referencias(
         if valor is None:
             continue
         if referido is Persona:
-            valido = db.scalar(
-                select(Perfil.id).where(
-                    Perfil.persona_id == valor, Perfil.proyecto_id == proyecto_id
-                )
+            consulta = select(Perfil.id).where(
+                Perfil.persona_id == valor, Perfil.proyecto_id == proyecto_id
             )
-        else:
-            registro = db.get(referido, valor)
-            valido = registro is not None and (
-                "proyecto_id" not in _columnas(referido) or registro.proyecto_id == proyecto_id
-            )
+            rol = m.rol_requerido.get(campo)
+            if rol is not None:
+                consulta = consulta.join(Rol, Rol.id == Perfil.rol_id).where(Rol.nombre == rol)
+            if db.scalar(consulta.limit(1)) is None:
+                mensaje = "No existe en este proyecto"
+                if rol is not None:
+                    mensaje = f"Debe tener el rol {rol} en este proyecto"
+                raise error_campo(422, campo, mensaje, "referencia")
+            continue
+        registro = db.get(referido, valor)
+        valido = registro is not None and (
+            "proyecto_id" not in _columnas(referido) or registro.proyecto_id == proyecto_id
+        )
         if not valido:
             raise error_campo(422, campo, "No existe en este proyecto", "referencia")
 
