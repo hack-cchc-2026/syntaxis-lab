@@ -466,7 +466,11 @@ const opcionesCapataz = (s) =>
 function useAvisosCapataz(key, setKey) {
   const actual = useRef(key)
   actual.current = key
-  useEffect(() => { prepararAvisos((chat) => chat && setKey(chat)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Se registra una vez: usa el capataz y el escenario de ahora, y si la notificación es del mismo capataz no cambia
+  // nada (cambiar de escenario resiembra la demo y borraría el pedido)
+  const elegir = useRef(setKey)
+  elegir.current = setKey
+  useEffect(() => { prepararAvisos((chat) => chat && chat !== actual.current && elegir.current(chat)) }, [])
   useEffect(() => {
     const f = (e) => {
       for (const p of e.detail?.pedido || []) {
