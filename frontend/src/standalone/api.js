@@ -64,6 +64,15 @@ function cantidadGanada(steps, cod, d) {
   return steps.filter((s) => s.partida === cod).reduce((a, s) => a + s.cantidad * get(s), 0)
 }
 
+// Avance físico que reportó el capataz y espera validación. La planificación lo muestra en vivo;
+// el EDP y la curva S usan solo lo validado (st.avance).
+function reportados() {
+  const r = {}
+  for (const e of S.evidencias) if (e.estado === 'pendiente' && e.step_id && e.avance > (r[e.step_id] ?? 0)) r[e.step_id] = e.avance
+  return r
+}
+const conReportado = (steps, r = reportados()) => steps.map((s) => ({ ...s, reportado: Math.max(s.avance, r[s.id] ?? 0) }))
+
 function rollup(steps) {
   const hoy = D.HOY, iwp = {}
   for (const info of Object.values(IWP)) {
@@ -72,17 +81,18 @@ function rollup(steps) {
     iwp[info.id] = {
       ...info,
       fisico: ss.reduce((a, s) => a + s.peso_hh * s.avance, 0) / w,
+      reportado: ss.reduce((a, s) => a + s.peso_hh * (s.reportado ?? s.avance), 0) / w,
       programado: ss.reduce((a, s) => a + s.peso_hh * planned(s, hoy), 0) / w,
       peso: w * info.cantidad * PART[info.partida].precio / 1e6,
       steps: ss.map((s) => s.id),
     }
   }
-  const agg = (items) => { const w = items.reduce((a, i) => a + i.peso, 0) || 1; return [items.reduce((a, i) => a + i.peso * i.fisico, 0) / w, items.reduce((a, i) => a + i.peso * i.programado, 0) / w, w] }
+  const agg = (items) => { const w = items.reduce((a, i) => a + i.peso, 0) || 1; return [items.reduce((a, i) => a + i.peso * i.fisico, 0) / w, items.reduce((a, i) => a + i.peso * i.programado, 0) / w, w, items.reduce((a, i) => a + i.peso * i.reportado, 0) / w] }
   const cwp = {}, cwa = {}
-  for (const c of D.CWPS) { const it = Object.values(iwp).filter((v) => v.cwp === c.id); const [f, p, w] = agg(it); cwp[c.id] = { ...c, fisico: f, programado: p, peso: w, iwps: it.map((i) => i.id) } }
-  for (const a of D.CWAS) { const it = Object.values(cwp).filter((v) => v.cwa === a.id); const [f, p, w] = agg(it); cwa[a.id] = { ...a, fisico: f, programado: p, peso: w, cwps: it.map((i) => i.id) } }
-  const [f, p] = agg(Object.values(cwa))
-  return { proyecto: { fisico: f, programado: p }, cwa, cwp, iwp }
+  for (const c of D.CWPS) { const it = Object.values(iwp).filter((v) => v.cwp === c.id); const [f, p, w, r] = agg(it); cwp[c.id] = { ...c, fisico: f, programado: p, reportado: r, peso: w, iwps: it.map((i) => i.id) } }
+  for (const a of D.CWAS) { const it = Object.values(cwp).filter((v) => v.cwa === a.id); const [f, p, w, r] = agg(it); cwa[a.id] = { ...a, fisico: f, programado: p, reportado: r, peso: w, cwps: it.map((i) => i.id) } }
+  const [f, p, , r] = agg(Object.values(cwa))
+  return { proyecto: { fisico: f, programado: p, reportado: r }, cwa, cwp, iwp }
 }
 
 function curvaS(steps) {
@@ -544,7 +554,9 @@ function crearIwp(a, origen, fuera_pbc) {
 }
 const listaPara = (s) => lista(S.steps, s)
 function planState() {
-  return { pbc: { ...PBC, revision: S.rev_pbc }, actividades: actividades(), bmp: BMP, trisemanal: trisemanal(S.steps, D.HOY, IWP, listaPara),
+  const tri = trisemanal(S.steps, D.HOY, IWP, listaPara), rep = reportados()
+  for (const w of tri.semanas) w.items = w.items.map((i) => ({ ...i, reportado: Math.max(i.avance, rep[i.id] ?? 0) }))
+  return { pbc: { ...PBC, revision: S.rev_pbc }, actividades: actividades(), bmp: BMP, trisemanal: tri,
     propuestas: S.propuestas, importacion: S.importacion, contrato: CONTRATO, revision_plan: S.revision_plan, cwps: D.CWPS, cwas: D.CWAS }
 }
 function muestraXer() {
@@ -574,12 +586,13 @@ let PLAN_CACHE = null
 const routes = {
   'GET /api/state': () => {
     const pend = S.evidencias.filter((e) => e.estado === 'pendiente')
+    const steps = conReportado(S.steps)
     const tareas_hoy = Object.fromEntries(D.CUADRILLAS.map((c) => [c.id, tareasHoy(S.steps, c.id)]))
     const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
     return {
       validacion: validarEdp(edp), pedidos: S.pedidos, documentos: S.documentos,
       proyecto: D.PROYECTO, partidas: D.PARTIDAS, cuadrillas: D.CUADRILLAS, lecciones: D.LECCIONES, edp_anteriores: D.EDP_ANTERIORES, cumplimiento: S.cumplimiento,
-      rollup: rollup(S.steps), curva_s: curvaS(S.steps), kpis: kpis(S.steps), steps: S.steps, tareas_hoy,
+      rollup: rollup(steps), curva_s: curvaS(S.steps), kpis: kpis(S.steps), steps, tareas_hoy,
       chats: S.chats, clima: CLIMA, vivo: VIVO && { conectado: VIVO.estado.conectado, via: VIVO.estado.via }, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
       produccion_turnos: produccion(), entregas: S.entregas, evidencias: S.evidencias.slice(-30),
       edp, analisis_edp: S.analisis_edp, resumen_manana: S.resumen_manana,

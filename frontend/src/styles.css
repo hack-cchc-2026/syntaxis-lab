@@ -761,3 +761,15 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .version { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-xs); line-height: var(--text-xs--line-height); color: var(--color-nav-ink-2); white-space: nowrap }
 #msg-capataz::placeholder { color: var(--color-ink-3) }
 .phone-top .version { margin-left: auto; align-self: flex-start }
+
+/* ------------------------------------------------------------ planificación en vivo */
+.bar .fill.rep { background: var(--amber) }
+.plan-vivo { display: block; color: var(--soft) }
+.plan-vivo b { color: var(--ink) }
+.act-p { display: grid; justify-items: end; min-width: 96px; font-weight: 400 }
+.act-p b { font-weight: 600; font-variant-numeric: tabular-nums }
+.act-p small { color: var(--soft); font-size: var(--text-xs) }
+.act-p .bar { width: 96px; margin: var(--spacing) 0 0 }
+.act.vivo { border-color: var(--ok) }
+.act.vivo .act-h { background: var(--ok-soft); transition: background .6s ease }
+@media (prefers-reduced-motion: reduce) { .act.vivo .act-h { transition: none } }

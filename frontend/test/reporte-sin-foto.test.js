@@ -24,7 +24,7 @@ describe('reporte del capataz sin foto', () => {
     const fd = new FormData()
     fd.append('cuadrilla', 'C1')
     fd.append('turno', 'D')
-    fd.append('texto', 'trabajamos en el montaje de vigas del eje B, vamos en 60%')
+    fd.append('texto', 'trabajamos en el montaje de vigas del eje B, vamos en 80%')
     await llamar('/api/evidencia', fd)
     const s = await llamar('/api/state', null, 'GET')
     const ev = s.evidencias.at(-1)
@@ -37,5 +37,15 @@ describe('reporte del capataz sin foto', () => {
     expect(msg.texto).toMatch(/foto/)
     expect(msg.card.estado).toBe('pendiente')
     for (const t of [msg.texto, msg.estado, ...(msg.sugerencias || [])]) expect(t).not.toMatch(PROHIBIDO)
+  })
+
+  it('la planificación muestra en vivo lo reportado y el EDP sigue con lo validado', async () => {
+    const s = await llamar('/api/state', null, 'GET')
+    const ev = s.evidencias.at(-1)
+    const st = s.steps.find((x) => x.id === ev.step_id)
+    expect(st.reportado).toBeGreaterThan(st.avance)
+    const iwp = s.rollup.iwp[st.iwp]
+    expect(iwp.reportado).toBeGreaterThan(iwp.fisico)
+    expect(s.rollup.proyecto.reportado).toBeGreaterThan(s.rollup.proyecto.fisico)
   })
 })
