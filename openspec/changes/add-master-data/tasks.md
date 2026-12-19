@@ -10,10 +10,14 @@
 
 ## 2. Semilla sintética
 
-- [ ] 2.1 Portar la obra ficticia del prototipo (contrato, 8 partidas con BMP, cuadrillas por turno, AWP) a la semilla `uv run python -m app.seed` (`app/seed_obra.py`; no `supabase/seed.sql`, porque el esquema lo crea Alembic después de `supabase db reset`); verificar que la web lista todo
+- [x] 2.1 Portar la obra ficticia del prototipo (contrato, 8 partidas con BMP, cuadrillas por turno, AWP) a la semilla `uv run python -m app.seed` (`app/seed_obra.py`; no `supabase/seed.sql`, porque el esquema lo crea Alembic después de `supabase db reset`); verificar que la web lista todo
+  - Verificado en Chrome con ot@pcs.example: contrato CT-PCS-001, 8 partidas (total $3.595.600.000), BMP de E-01 con 6 sub-etapas, C1 con capataz de día y de noche, 18 IWP. RUT de empresas ficticios (77.777.777-7 y similares).
 
 ## 3. Pantallas web
 
 - [ ] 3.1 Componente genérico de mantenedor (tabla con búsqueda, filtros, formulario lateral, confirmación) con la dirección de diseño elegida; verificar con personas y cuadrillas
+  - Hecho el componente (web/src/maestros/Mantenedor.tsx) y verificado con cuadrillas y capataz por turno. Falta el mantenedor de personas (hoy solo existe GET /proyectos/{id}/personas).
 - [ ] 3.2 Pantallas de empresas, proyectos, contratos, partidas, cuadrillas y turnos, personas; verificar CRUD de punta a punta con usuario oficina técnica
-- [ ] 3.3 Editor de BMP: sub-etapas en filas editables, suma de % en vivo, evidencia y documentos exigidos, aplicar plantilla, historial de versiones; verificar que no guarda si no suma 100%
+  - Hechas: empresas, contratos, partidas, turnos, cuadrillas, capataz por turno, CWA, CWP, IWP, causas de no avance y días no laborables (crear, editar, error junto al campo, código duplicado; eliminar lo hace admin). Faltan proyectos (hoy solo PATCH /proyectos/{id}) y personas.
+- [x] 3.3 Editor de BMP: sub-etapas en filas editables, suma de % en vivo, evidencia y documentos exigidos, aplicar plantilla, historial de versiones; verificar que no guarda si no suma 100%
+  - Verificado en Chrome: con 95 % el botón Guardar queda desactivado y dice cuánto falta; con 100 % guarda una versión nueva y aparece en el historial. Mandante y gerencia la leen como texto (solo lectura).

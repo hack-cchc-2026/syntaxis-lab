@@ -3,10 +3,10 @@ import { LoaderCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { PantallaIngreso } from './ingreso/PantallaIngreso'
-import { PantallaInicio } from './inicio/PantallaInicio'
 import { ErrorApi, apiGet } from './lib/api'
 import { useSesion } from './lib/sesion'
 import { supabase } from './lib/supabase'
+import { Shell } from './shell/Shell'
 
 const CLAVE_PROYECTO = 'edp.proyecto-activo'
 
@@ -107,7 +107,7 @@ export default function App() {
   }
 
   return (
-    <PantallaInicio
+    <Shell
       me={actuales.me}
       cambiando={proyectoPedido !== null && proyectoPedido !== actuales.me.proyecto_activo}
       onCambiarProyecto={setProyectoPedido}
