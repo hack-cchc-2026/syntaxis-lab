@@ -3,6 +3,7 @@
 // Salidas (se versionan para que web y app funcionen sin correr el script):
 //   design/build/theme.css            -> web, Tailwind v4 (@theme, variables CSS)
 //   design/build/nativewind-theme.cjs -> app, NativeWind v4 (theme.extend de Tailwind 3)
+//   backend/app/edp/pdf/tokens.css    -> PDF del EDP (WeasyPrint, variables CSS en :root)
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
 const root = new URL("../", import.meta.url);
@@ -51,7 +52,26 @@ const cjs =
   "// Generado por scripts/tokens.mjs desde design/tokens.json. No editar a mano.\n" +
   `module.exports = ${JSON.stringify(theme, null, 2)};\n`;
 
+// PDF del EDP: WeasyPrint lee variables CSS; mismos nombres que en la web.
+const pdf = [
+  "/* Generado por scripts/tokens.mjs desde design/tokens.json. No editar a mano. */",
+  ":root {",
+  ...entries(tokens.color).map(([k, t]) => `  --color-${k}: ${t.$value};`),
+  ...entries(tokens.font)
+    .filter(([, t]) => !ext(t, "mobileOnly"))
+    .map(([k, t]) => `  --font-${k}: ${family(t.$value)};`),
+  ...entries(tokens.text).flatMap(([k, t]) => [
+    `  --text-${k}: ${t.$value};`,
+    `  --leading-${k}: ${tokens.leading[k].$value};`,
+  ]),
+  ...entries(tokens.radius).map(([k, t]) => `  --radius-${k}: ${t.$value};`),
+  `  --spacing: ${tokens.spacing.base.$value};`,
+  "}",
+  "",
+].join("\n");
+
 mkdirSync(new URL("design/build/", root), { recursive: true });
 writeFileSync(new URL("design/build/theme.css", root), css);
 writeFileSync(new URL("design/build/nativewind-theme.cjs", root), cjs);
-console.log("Temas generados en design/build/");
+writeFileSync(new URL("backend/app/edp/pdf/tokens.css", root), pdf);
+console.log("Temas generados en design/build/ y backend/app/edp/pdf/tokens.css");

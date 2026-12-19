@@ -8,7 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.acceso import ContextoAcceso, requiere
 from app.db import get_db
 from app.edp.armado import ErrorArmado, armar_edp, decidir_linea, enviar_edp, validar_en_lote
+from app.edp.pdf import generar_pdf
 from app.maestros.crud import auditar
 from app.maestros.tipos import Numero
 from app.models import Accion, Contrato, Edp, EdpLinea, EstadoEdp
@@ -248,6 +249,37 @@ def ver(
     if edp is None or contrato is None or not _visible(ctx, contrato, edp):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
     return _para_mandante(edp) if _solo_mandante(ctx) else edp
+
+
+@router.get(
+    "/edp/{edp_id}/pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+def pdf(
+    edp_id: int,
+    db: Db,
+    ctx: Annotated[ContextoAcceso, Depends(requiere("edp", Accion.VER, _proyecto_del_edp))],
+) -> Response:
+    """PDF con resumen, detalle por partida y anexo fotográfico (RF-EDP-04). Mismas reglas que
+    ver el EDP: el mandante solo el de su contrato y ya enviado; el capataz nunca."""
+    edp = db.get(Edp, edp_id)
+    contrato = db.get(Contrato, edp.contrato_id) if edp else None
+    if edp is None or contrato is None or not _visible(ctx, contrato, edp):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
+    nombre = f"EDP-{edp.numero}{f'-rev{edp.revision}' if edp.revision else ''}-{contrato.codigo}"
+    return Response(
+        generar_pdf(db, edp),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{_seguro(nombre)}.pdf"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+def _seguro(nombre: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_" else "-" for c in nombre)
 
 
 @router.post("/edp/{edp_id}/enviar", response_model=EdpLeer)

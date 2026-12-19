@@ -2,28 +2,41 @@
 
 UF diaria ficticia, avances por IWP y sub-etapa en tres fechas (validados en octubre y
 noviembre, propuestos por el agente en diciembre) y los EDP 1 y 2 enviados y aprobados, con el
-EDP 3 armado y en revisión. Todo es inventado; los montos los calcula el motor, no la semilla.
+EDP 3 armado y en revisión. Los avances de diciembre de 8 IWP vienen de un reporte del capataz con
+su foto de terreno (renders sintéticos sin personas reconocibles, en app/fotos_demo), para que la
+bandeja y el anexo fotográfico del PDF tengan respaldo. Todo es inventado; los montos los calcula
+el motor, no la semilla.
 """
 
-from datetime import date, timedelta
+import shutil
+import uuid
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.edp.armado import armar_edp, enviar_edp
 from app.maestros.bmp import bmp_vigente
 from app.models import (
+    Adjunto,
     AvancePropuesto,
     Contrato,
+    CuadrillaTurno,
     DecisionMandante,
     Edp,
     EstadoAvance,
     EstadoEdp,
+    EstadoReporte,
     IndiceUf,
     Iwp,
     Proyecto,
     Reporte,
+    TipoAdjunto,
+    Turno,
 )
 
 UF_INICIAL = Decimal("38000.00")  # 1 de octubre de 2026, ficticia
@@ -59,6 +72,51 @@ DOCUMENTO_PENDIENTE = {("IWP-112", "Apernado y torque"), ("IWP-211", "Punch list
 # Propuestas de diciembre que necesitan criterio humano.
 CONFIANZA_DICIEMBRE = {"IWP-121": Decimal("0.62"), "IWP-222": Decimal("0.74")}
 RESPALDO_PEDIDO = {"IWP-213"}
+CHILE = ZoneInfo("America/Santiago")
+FOTOS_DEMO = Path(__file__).parent / "fotos_demo"
+# Reporte de diciembre con foto: archivo, fecha y hora del sello de la foto y texto del capataz.
+REPORTE_CON_FOTO: dict[str, tuple[str, datetime, str]] = {
+    "IWP-112": (
+        "vigas-eje-b-montaje.jpg",
+        datetime(2026, 12, 18, 11, 42, tzinfo=CHILE),
+        "Vigas del eje B a +6,0 montadas, falta torque",
+    ),
+    "IWP-113": (
+        "prearmado-arriostramientos-eje-c.jpg",
+        datetime(2026, 12, 18, 16, 5, tzinfo=CHILE),
+        "Prearmado eje C listo, partimos con el izaje",
+    ),
+    "IWP-121": (
+        "chancador-ch201-montaje-base.jpg",
+        datetime(2026, 12, 17, 10, 21, tzinfo=CHILE),
+        "Chancador CH-201 sobre su base",
+    ),
+    "IWP-122": (
+        "correa-cv101-polines.jpg",
+        datetime(2026, 12, 18, 9, 37, tzinfo=CHILE),
+        "Polines del tramo 1 de la CV-101 instalados",
+    ),
+    "IWP-131": (
+        "bandejas-electricas-chancado.jpg",
+        datetime(2026, 12, 18, 14, 2, tzinfo=CHILE),
+        "Bandejas del chancado montadas en el tramo norte",
+    ),
+    "IWP-212": (
+        "grating-barandas-plataforma.jpg",
+        datetime(2026, 12, 15, 12, 30, tzinfo=CHILE),
+        "Grating de la plataforma de molienda instalado",
+    ),
+    "IWP-221": (
+        "bombas-pulpa-bp01-bp04.jpg",
+        datetime(2026, 12, 16, 15, 18, tzinfo=CHILE),
+        "Bombas BP-01 a BP-04 en sus bases",
+    ),
+    "IWP-223": (
+        "piping-agua-proceso-rack.jpg",
+        datetime(2026, 12, 18, 16, 46, tzinfo=CHILE),
+        "Piping de agua de proceso en el rack",
+    ),
+}
 EXPLICACION = {
     "IWP-121": "La foto muestra el chancador sobre su base, pero no se ven los pernos de anclaje.",
     "IWP-222": "El capataz informa dos bombas montadas; la foto solo muestra una con claridad.",
@@ -92,6 +150,73 @@ def _por_sub_etapa(
     return resultado
 
 
+def _capataz_de_dia(db: Session, iwp: Iwp) -> int | None:
+    return db.scalar(
+        select(CuadrillaTurno.capataz_id)
+        .join(Turno, Turno.id == CuadrillaTurno.turno_id)
+        .where(CuadrillaTurno.cuadrilla_id == iwp.cuadrilla_id, Turno.codigo == "D")
+        .limit(1)
+    )
+
+
+def _reporte_con_foto(
+    db: Session, proyecto: Proyecto, iwp: Iwp, cambios: list[tuple[str, Decimal, Decimal]]
+) -> Reporte | None:
+    """Reporte ya procesado del capataz de día, con su foto copiada a la carpeta de evidencia."""
+    archivo, cuando, texto = REPORTE_CON_FOTO[iwp.codigo]
+    capataz = _capataz_de_dia(db, iwp)
+    if capataz is None or not (FOTOS_DEMO / archivo).is_file():
+        return None
+    mensaje = f"Anoté el avance de {iwp.codigo}. Queda para revisión de oficina técnica."
+    reporte = Reporte(
+        proyecto_id=proyecto.id,
+        persona_id=capataz,
+        cuadrilla_id=iwp.cuadrilla_id,
+        id_cliente=f"semilla-{iwp.codigo}",
+        canal="app",
+        texto=texto,
+        respuesta=mensaje,
+        estado=EstadoReporte.PROCESADO,
+        recibido_en=cuando,
+        resultado={
+            "modo": "semilla",
+            "mensaje": mensaje,
+            "avances": [
+                {
+                    "iwp": iwp.codigo,
+                    "tarea": iwp.nombre,
+                    "sub_etapa_nombre": nombre,
+                    "avance_anterior": str(antes),
+                    "avance": str(despues),
+                    "a_revision": False,
+                }
+                for nombre, antes, despues in cambios
+            ],
+            "evidencia_faltante": [],
+            "causa_nombre": None,
+            "alternativas": [],
+            "respuestas_rapidas": [],
+        },
+    )
+    db.add(reporte)
+    db.flush()
+    relativa = Path(str(proyecto.id)) / str(reporte.id) / f"{uuid.uuid4().hex}.jpg"
+    destino = Path(get_settings().evidencia_dir) / relativa
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(FOTOS_DEMO / archivo, destino)
+    db.add(
+        Adjunto(
+            reporte_id=reporte.id,
+            tipo=TipoAdjunto.FOTO,
+            ruta=relativa.as_posix(),
+            nombre=archivo,
+            creado_en=cuando,
+        )
+    )
+    db.flush()
+    return reporte
+
+
 def _sembrar_avances(db: Session, proyecto: Proyecto) -> None:
     iwps = list(db.scalars(select(Iwp).where(Iwp.proyecto_id == proyecto.id)))
     fechas = (*CORTES, HOY)
@@ -107,9 +232,15 @@ def _sembrar_avances(db: Session, proyecto: Proyecto) -> None:
         anterior: dict[int, Decimal] = {}
         for i, (fecha, global_) in enumerate(zip(fechas, perfil, strict=True)):
             diciembre = i == 2
+            con_foto = diciembre and iwp.codigo in REPORTE_CON_FOTO
+            # El avance con foto lleva la fecha del reporte que lo respalda.
+            dia = REPORTE_CON_FOTO[iwp.codigo][1].date() if con_foto else fecha
+            nuevos: list[AvancePropuesto] = []
+            cambios: list[tuple[str, Decimal, Decimal]] = []
             for orden, nombre, avance in _por_sub_etapa(global_, pesos):
                 if avance == 0 or anterior.get(orden) == avance:
                     continue
+                cambios.append((nombre, anterior.get(orden, Decimal(0)), avance))
                 anterior[orden] = avance
                 documento = (
                     exige[orden] is not None
@@ -123,12 +254,12 @@ def _sembrar_avances(db: Session, proyecto: Proyecto) -> None:
                     confianza = CONFIANZA_DICIEMBRE.get(iwp.codigo, Decimal("0.93"))
                     if iwp.codigo in RESPALDO_PEDIDO:
                         estado = EstadoAvance.RESPALDO_PEDIDO
-                db.add(
+                nuevos.append(
                     AvancePropuesto(
                         proyecto_id=proyecto.id,
                         iwp_id=iwp.id,
                         sub_etapa_orden=orden,
-                        fecha=fecha,
+                        fecha=dia,
                         avance=avance,
                         confianza=confianza,
                         documento_presente=documento,
@@ -136,6 +267,10 @@ def _sembrar_avances(db: Session, proyecto: Proyecto) -> None:
                         estado=estado,
                     )
                 )
+            reporte = _reporte_con_foto(db, proyecto, iwp, cambios) if con_foto and nuevos else None
+            for avance_propuesto in nuevos:
+                avance_propuesto.reporte_id = reporte.id if reporte else None
+                db.add(avance_propuesto)
     db.flush()
 
 
@@ -167,3 +302,5 @@ def reiniciar_estado_de_pago(db: Session, proyecto: Proyecto) -> None:
     db.execute(delete(AvancePropuesto).where(AvancePropuesto.proyecto_id == proyecto.id))
     db.execute(delete(Reporte).where(Reporte.proyecto_id == proyecto.id))
     db.flush()
+    # Las fotos de los reportes borrados (los de la semilla y los que se mandaron en la demo).
+    shutil.rmtree(Path(get_settings().evidencia_dir) / str(proyecto.id), ignore_errors=True)

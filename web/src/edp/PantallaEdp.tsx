@@ -1,8 +1,18 @@
 import type { Me } from '@syntaxis/shared'
-import { Check, CircleAlert, CircleCheck, ImageOff, ListChecks, LoaderCircle, RefreshCw, Send } from 'lucide-react'
+import {
+  Check,
+  CircleAlert,
+  CircleCheck,
+  FileDown,
+  ImageOff,
+  ListChecks,
+  LoaderCircle,
+  RefreshCw,
+  Send,
+} from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react'
 
-import { api, erroresPorCampo, mensajeDeError } from '../lib/api'
+import { api, apiDescarga, erroresPorCampo, mensajeDeError } from '../lib/api'
 import { useDatos } from '../lib/datos'
 import { formatear, formatoMonto, formatoPorcentaje } from '../lib/formato'
 import { puede } from '../lib/permisos'
@@ -168,7 +178,7 @@ export function PantallaEdp({ me, proyectoId }: { me: Me; proyectoId: number }) 
   )
 }
 
-type Ocupado = 'lote' | 'armar' | 'enviar' | 'decidir' | null
+type Ocupado = 'lote' | 'armar' | 'enviar' | 'decidir' | 'pdf' | null
 type ErrorDecision = { campo: string | null; mensaje: string }
 
 function Girando({ activo, children }: { activo: boolean; children: ReactNode }) {
@@ -246,7 +256,27 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
     return { campo, mensaje }
   }
 
-  const acciones = (puedeRevisar || puedeEnviar) && (
+  /** El PDF lo arma la API con los montos guardados; aquí solo se descarga con el token. */
+  async function descargarPdf() {
+    setOcupado('pdf')
+    setAviso(null)
+    try {
+      const { url, nombre } = await apiDescarga(`/edp/${edp!.id}/pdf`)
+      const enlace = document.createElement('a')
+      enlace.href = url
+      enlace.download = nombre ?? `EDP-${edp!.numero}${edp!.revision ? `-rev${edp!.revision}` : ''}.pdf`
+      document.body.append(enlace)
+      enlace.click()
+      enlace.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (error) {
+      setAviso({ tipo: 'error', texto: mensajeDeError(error) })
+    } finally {
+      setOcupado(null)
+    }
+  }
+
+  const acciones = (
     <div
       aria-busy={ocupado !== null}
       className="flex flex-wrap items-start gap-3 rounded-md border border-line-strong bg-surface p-3"
@@ -290,6 +320,12 @@ function DetalleEdp({ me, edpId, onCambio }: { me: Me; edpId: number; onCambio: 
           {ocupado === 'armar' ? 'Armando…' : 'Volver a armar'}
         </button>
       )}
+      <button type="button" disabled={ocupado !== null} onClick={() => void descargarPdf()} className={botonSecundario}>
+        <Girando activo={ocupado === 'pdf'}>
+          <FileDown aria-hidden className="size-4" />
+        </Girando>
+        {ocupado === 'pdf' ? 'Preparando PDF…' : enRevision ? 'Descargar borrador en PDF' : 'Descargar PDF'}
+      </button>
       {puedeEnviar && (
         <div className="flex flex-col gap-1 sm:ml-auto sm:items-end">
           <button

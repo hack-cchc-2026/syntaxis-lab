@@ -23,6 +23,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from alembic import command
+from app.agente import cola
 from app.auth import VerificadorJWT, obtener_verificador
 from app.db import get_abrir_sesion, get_db
 from app.main import create_app
@@ -67,6 +68,15 @@ def db(motor: Engine) -> Iterator[Session]:
     sesion.close()
     transaccion.rollback()
     conexion.close()
+
+
+@pytest.fixture(autouse=True)
+def cola_vacia() -> Iterator[None]:
+    """Las ejecuciones del agente viven en memoria por id de reporte. test_migraciones reinicia
+    las secuencias: un id puede repetirse entre pruebas y no debe heredar la ejecución anterior."""
+    cola._ejecuciones.clear()
+    yield
+    cola._ejecuciones.clear()
 
 
 @pytest.fixture(scope="session")
