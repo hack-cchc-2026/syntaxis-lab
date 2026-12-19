@@ -273,7 +273,7 @@ def test_rut_de_empresa(cliente, ot, pcs) -> None:
     ruta = f"/proyectos/{pcs}/empresas"
     datos = {"razon_social": "Mandante de prueba SpA", "tipo": "mandante"}
 
-    invalido = cliente.post(ruta, json=datos | {"rut": "76.000.001-8"}, headers=ot)
+    invalido = cliente.post(ruta, json=datos | {"rut": "77.777.777-6"}, headers=ot)
     assert invalido.status_code == 422
     assert invalido.json()["detail"][0] | {"loc": None} == {
         "loc": None,
@@ -282,11 +282,11 @@ def test_rut_de_empresa(cliente, ot, pcs) -> None:
         "mensaje": "RUT inválido",
     }
 
-    valido = cliente.post(ruta, json=datos | {"rut": "76.000.001-9"}, headers=ot)
+    valido = cliente.post(ruta, json=datos | {"rut": "77.777.777-7"}, headers=ot)
     assert valido.status_code == 201
-    assert valido.json()["rut"] == "76000001-9"
+    assert valido.json()["rut"] == "77777777-7"
 
-    repetido = cliente.post(ruta, json=datos | {"rut": "76000001-9"}, headers=ot)
+    repetido = cliente.post(ruta, json=datos | {"rut": "77777777-7"}, headers=ot)
     assert repetido.status_code == 409
     empresa_id = valido.json()["id"]
     editar = cliente.patch(f"{ruta}/{empresa_id}", json={"rut": "11.111.111-2"}, headers=ot)
@@ -384,3 +384,12 @@ def test_editar_proyecto(cliente, ot, como, pcs) -> None:
     assert ok.status_code == 200
     assert ok.json()["direccion"] == "Camino a planta km 12"
     assert cliente.patch(f"/proyectos/{pcs}", json={}, headers=como("lectura")).status_code == 403
+
+
+def test_personas_del_proyecto_con_sus_roles(cliente, ot, como, crear_persona, pcs) -> None:
+    crear_persona("doble@prueba.example", {"PCS": "capataz"})
+    personas = cliente.get(f"/proyectos/{pcs}/personas", headers=ot).json()
+    doble = next(p for p in personas if p["correo"] == "doble@prueba.example")
+    assert doble["roles"] == ["capataz"]
+    assert all(p["correo"].endswith("@prueba.example") for p in personas)
+    assert cliente.get(f"/proyectos/{pcs}/personas", headers=como("capataz")).status_code == 403

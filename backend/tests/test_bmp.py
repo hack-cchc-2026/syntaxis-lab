@@ -186,3 +186,26 @@ def test_permisos_del_modulo_bmp(cliente, como, partida, rol, ver, editar) -> No
 def test_partida_de_otro_proyecto_es_inexistente(cliente, como, partida) -> None:
     ajeno = como("oficina_tecnica", "ACN")
     assert cliente.get(f"/partidas/{partida.id}/bmp", headers=ajeno).status_code == 404
+
+
+def test_resumen_de_bmp_del_proyecto_sin_precios(cliente, ot, como, partida) -> None:
+    cliente.put(f"/partidas/{partida.id}/bmp", json=_estructura(), headers=ot)
+    ruta = f"/proyectos/{partida.proyecto_id}/bmp"
+
+    resumen = cliente.get(ruta, headers=como("mandante"))
+
+    assert resumen.status_code == 200
+    assert resumen.json() == [
+        {
+            "partida_id": partida.id,
+            "contrato_id": partida.contrato_id,
+            "codigo": "E-01",
+            "descripcion": "Estructura metálica",
+            "unidad": "t",
+            "activo": True,
+            "version": 1,
+            "vigente_desde": "2026-10-05",
+            "sub_etapas": 4,
+        }
+    ]
+    assert cliente.get(ruta, headers=como("capataz")).status_code == 403

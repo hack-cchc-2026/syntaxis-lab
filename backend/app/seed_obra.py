@@ -36,12 +36,12 @@ INICIO_OBRA = date(2026, 10, 5)
 
 # (rut, razón social, tipo)
 EMPRESAS = [
-    ("76000001-9", "Minera Cordillera Sur SpA (ficticia)", "mandante"),
-    ("76000002-7", "Montajes del Pacífico Ltda. (ficticia)", "constructora"),
-    ("76000003-5", "Andamios del Norte Ltda. (ficticia)", "subcontrato"),
-    ("76000004-3", "Cobre Altiplano SpA (ficticia)", "mandante"),
+    ("77777777-7", "Minera Cordillera Sur SpA (ficticia)", "mandante"),
+    ("88888888-8", "Montajes del Pacífico Ltda. (ficticia)", "constructora"),
+    ("99999999-9", "Andamios del Norte Ltda. (ficticia)", "subcontrato"),
+    ("66666666-6", "Cobre Altiplano SpA (ficticia)", "mandante"),
 ]
-MANDANTE_DE = {"PCS": "76000001-9", "ACN": "76000004-3"}
+MANDANTE_DE = {"PCS": "77777777-7", "ACN": "66666666-6"}
 
 TURNOS = [("D", "Turno día", time(8), time(20)), ("N", "Turno noche", time(20), time(8))]
 

@@ -109,6 +109,20 @@ class PlantillaLeer(BaseModel):
     sub_etapas: list[dict[str, Any]]
 
 
+class PartidaConBmp(BaseModel):
+    """Partida del proyecto y su última versión de BMP (sin precios)."""
+
+    partida_id: int
+    contrato_id: int
+    codigo: str
+    descripcion: str
+    unidad: str
+    activo: bool
+    version: int | None
+    vigente_desde: date | None
+    sub_etapas: int
+
+
 class AplicarPlantilla(BaseModel):
     plantilla_id: int
     vigente_desde: date | None = None
@@ -265,3 +279,34 @@ def listar_plantillas(
 ) -> list[PlantillaBmp]:
     consulta = select(PlantillaBmp).where(PlantillaBmp.activo.is_(True))
     return list(db.scalars(consulta.order_by(PlantillaBmp.nombre)).all())
+
+
+@router.get("/proyectos/{proyecto_id}/bmp", response_model=list[PartidaConBmp])
+def resumen_bmp(
+    proyecto_id: int,
+    _ctx: Annotated[ContextoAcceso, Depends(requiere("bmp", "ver"))],
+    db: Db,
+) -> list[PartidaConBmp]:
+    """Partidas del proyecto con el estado de su BMP, para elegir cuál ver o editar."""
+    partidas = db.scalars(
+        select(Partida)
+        .where(Partida.proyecto_id == proyecto_id)
+        .order_by(Partida.contrato_id, Partida.codigo)
+    ).all()
+    resumen = []
+    for partida in partidas:
+        ultima = ultima_version(db, partida.id)
+        resumen.append(
+            PartidaConBmp(
+                partida_id=partida.id,
+                contrato_id=partida.contrato_id,
+                codigo=partida.codigo,
+                descripcion=partida.descripcion,
+                unidad=partida.unidad,
+                activo=partida.activo,
+                version=ultima.version if ultima else None,
+                vigente_desde=ultima.vigente_desde if ultima else None,
+                sub_etapas=len(ultima.sub_etapas) if ultima else 0,
+            )
+        )
+    return resumen

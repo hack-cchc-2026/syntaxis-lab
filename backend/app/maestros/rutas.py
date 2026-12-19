@@ -9,6 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.acceso import ContextoAcceso, requiere
 from app.maestros import esquemas as e
@@ -24,8 +25,10 @@ from app.models import (
     Empresa,
     Iwp,
     Partida,
+    Perfil,
     Persona,
     Proyecto,
+    Rol,
     Turno,
 )
 
@@ -201,3 +204,40 @@ def listar_partidas_del_proyecto(
     if not incluir_inactivos:
         consulta = consulta.where(Partida.activo.is_(True))
     return db.scalars(consulta.order_by(Partida.contrato_id, Partida.codigo)).all()
+
+
+@router.get(
+    "/proyectos/{proyecto_id}/personas",
+    response_model=list[e.PersonaDelProyecto],
+    tags=["personas"],
+)
+def listar_personas_del_proyecto(
+    proyecto_id: int,
+    _ctx: Annotated[ContextoAcceso, Depends(requiere("mantenedores", "ver"))],
+    db: Db,
+) -> list[e.PersonaDelProyecto]:
+    """Personas con algún rol en el proyecto (por ejemplo, para elegir el capataz de un turno)."""
+    return personas_del_proyecto(db, proyecto_id)
+
+
+def personas_del_proyecto(db: Session, proyecto_id: int) -> list[e.PersonaDelProyecto]:
+    filas = db.execute(
+        select(Persona, Rol.nombre)
+        .join(Perfil, Perfil.persona_id == Persona.id)
+        .join(Rol, Rol.id == Perfil.rol_id)
+        .where(Perfil.proyecto_id == proyecto_id)
+        .order_by(Persona.nombre, Rol.nombre)
+    ).all()
+    personas: dict[int, e.PersonaDelProyecto] = {}
+    for persona, rol in filas:
+        if persona.id not in personas:
+            personas[persona.id] = e.PersonaDelProyecto(
+                id=persona.id,
+                nombre=persona.nombre,
+                correo=persona.correo,
+                telefono=persona.telefono,
+                activo=persona.activo,
+                roles=[],
+            )
+        personas[persona.id].roles.append(rol)
+    return list(personas.values())

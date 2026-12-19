@@ -204,6 +204,18 @@ class DiaNoLaborableLeer(DiaNoLaborableCrear, Leer):
     proyecto_id: int
 
 
+# --- Personas del proyecto ---------------------------------------------------------------
+
+
+class PersonaDelProyecto(BaseModel):
+    id: int
+    nombre: str
+    correo: str
+    telefono: str | None
+    activo: bool
+    roles: list[str]
+
+
 # --- Proyecto ------------------------------------------------------------------------------
 
 
