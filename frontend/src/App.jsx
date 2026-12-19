@@ -1077,7 +1077,7 @@ const SUG_ROL = {
   gerencia: SUG,
   ot: ['¿Qué tengo que validar hoy?', '¿Qué documentos retienen el EDP?', '¿Qué restricciones tiene el programa?', '¿Cómo vamos en costo?'],
 }
-function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
+function ChatObra({ rol = 'gerencia', flotante = false, conTeclado = false, onClose }) {
   const { s, runAgent, act } = useApp()
   const k = s.kpis
   const [q, setQ] = useState('')
@@ -1087,7 +1087,8 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   const voz = useNotaDeVoz()
   const busy = act?.path === '/api/gerencia'
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [s.chat_gerencia.length, live])
-  // Flotante: al abrir, el foco va a la pregunta; en pantallas táctiles va al título, para no abrir el teclado.
+  // Flotante: al abrir, el foco va a la pregunta si se abrió con teclado o hay mouse; si se tocó en una pantalla
+  // táctil, va al título, para no abrir el teclado.
   // Escape lo cierra aunque el foco esté en la página, salvo con un diálogo o una foto abierta; si hay una nota de voz
   // en curso, primero la descarta. El foco vuelve al botón solo si estaba dentro del chat.
   const panel = useRef(null)
@@ -1096,7 +1097,7 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   actual.current = { voz, onClose }
   useEffect(() => {
     if (!flotante) return
-    if (window.matchMedia?.('(pointer: fine)').matches) document.getElementById('pregunta-flot')?.focus()
+    if (conTeclado || window.matchMedia?.('(pointer: fine)').matches) document.getElementById('pregunta-flot')?.focus()
     else titulo.current?.focus()
     const esc = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
@@ -1163,9 +1164,12 @@ function ChatFlotante({ rol }) {
   const boton = useRef(null)
   const volver = useRef(false)
   useEffect(() => { if (!open && volver.current) { volver.current = false; boton.current?.focus() } }, [open])
+  const teclado = useRef(false)
   const cerrar = (devolverFoco) => { volver.current = Boolean(devolverFoco); setOpen(false) }
-  return open ? <ChatObra rol={rol} flotante onClose={cerrar} />
-    : <button ref={boton} className="fab-rito" title="Pregúntale a Rito" onClick={() => setOpen(true)}><img src={RITO_LOGO} alt="" /></button>
+  // detail === 0: el clic vino del teclado (Enter o espacio), también en tablets con teclado
+  const abrir = (e) => { teclado.current = e.detail === 0; setOpen(true) }
+  return open ? <ChatObra rol={rol} flotante conTeclado={teclado.current} onClose={cerrar} />
+    : <button ref={boton} className="fab-rito" title="Pregúntale a Rito" onClick={abrir}><img src={RITO_LOGO} alt="" /></button>
 }
 
 /* ============================================================ FICHA DEL PROYECTO */
