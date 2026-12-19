@@ -2,7 +2,9 @@
 
 Acceso (change add-auth-roles): persona, rol, permiso, perfil, proyecto, invitación y
 auditoría. Datos maestros (change add-master-data): empresa, contrato, partida, turno,
-cuadrilla, AWP (CWA, CWP, IWP), catálogos y BMP versionada. Ver docs/SRS.md sección 5.
+cuadrilla, AWP (CWA, CWP, IWP), catálogos y BMP versionada. Estado de pago (change
+add-edp-review): UF, reportes de terreno con evidencia, avances propuestos, EDP y sus líneas.
+Ver docs/SRS.md sección 5.
 """
 
 import uuid
@@ -29,6 +31,7 @@ from sqlalchemy import (
     func,
     true,
 )
+from sqlalchemy import false as sql_false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -143,6 +146,8 @@ class Auditoria(Base):
 Pct = Numeric(5, 2)  # porcentajes de 0 a 100
 Cantidad = Numeric(14, 3)
 Monto = Numeric(16, 2)
+ValorUf = Numeric(10, 2)
+Fraccion = Numeric(5, 4)  # de 0 a 1
 
 
 class TipoEmpresa(StrEnum):
@@ -228,6 +233,8 @@ class Contrato(Base):
     reajuste: Mapped[str] = mapped_column(String(10), server_default="ninguno")
     periodicidad: Mapped[str] = mapped_column(String(10), server_default="mensual")
     dia_corte: Mapped[int] = mapped_column(SmallInteger, server_default="25")
+    # UF de la fecha base del contrato, para el reajuste de contratos en pesos.
+    uf_base: Mapped[Decimal | None] = mapped_column(ValorUf)
     activo: Mapped[bool] = mapped_column(server_default=true())
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -448,3 +455,228 @@ class SubEtapa(Base):
     documento_exigido: Mapped[str | None] = mapped_column(String(160))
     # % de esta sub-etapa que se paga mientras falta el documento exigido.
     pct_pago_sin_documento: Mapped[Decimal | None] = mapped_column(Pct)
+
+
+# --- Estado de pago (change add-edp-review) ---
+
+
+class EstadoReporte(StrEnum):
+    RECIBIDO = "recibido"
+    PROCESADO = "procesado"
+    ERROR = "error"
+
+
+class TipoAdjunto(StrEnum):
+    FOTO = "foto"
+    VIDEO = "video"
+    AUDIO = "audio"
+    DOCUMENTO = "documento"
+
+
+class EstadoAvance(StrEnum):
+    PROPUESTO = "propuesto"
+    VALIDADO = "validado"
+    VALIDADO_PARCIAL = "validado_parcial"
+    RESPALDO_PEDIDO = "respaldo_pedido"
+    OBSERVADO = "observado"
+    RECHAZADO = "rechazado"
+
+
+class EstadoEdp(StrEnum):
+    EN_REVISION = "en_revision"
+    ENVIADO = "enviado"
+    APROBADO = "aprobado"
+    OBSERVADO = "observado"
+
+
+class DecisionMandante(StrEnum):
+    PENDIENTE = "pendiente"
+    APROBADA = "aprobada"
+    OBSERVADA = "observada"
+    RESPALDO = "respaldo"
+    RECHAZADA = "rechazada"
+
+
+def _fraccion(columna: str) -> str:
+    return f"{columna} >= 0 AND {columna} <= 1"
+
+
+class IndiceUf(Base):
+    """Valor diario de la UF, para el reajuste y los contratos en UF (sintético en la demo)."""
+
+    __tablename__ = "indice_uf"
+    __table_args__ = (CheckConstraint("valor > 0", name="valor_valido"),)
+
+    fecha: Mapped[date] = mapped_column(Date, primary_key=True)
+    valor: Mapped[Decimal] = mapped_column(ValorUf)
+
+
+class Reporte(Base):
+    """Reporte de terreno de un capataz: texto, audio, fotos o documentos (RF-MOV, RF-AGT-01).
+
+    `id_cliente` lo genera la app para que un reintento sin conexión no duplique el reporte.
+    """
+
+    __tablename__ = "reporte"
+    __table_args__ = (
+        UniqueConstraint("persona_id", "id_cliente"),
+        CheckConstraint(_en("estado", EstadoReporte), name="estado_valido"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="RESTRICT"))
+    persona_id: Mapped[int] = mapped_column(ForeignKey("persona.id", ondelete="RESTRICT"))
+    cuadrilla_id: Mapped[int | None] = mapped_column(
+        ForeignKey("cuadrilla.id", ondelete="SET NULL")
+    )
+    turno_id: Mapped[int | None] = mapped_column(ForeignKey("turno.id", ondelete="SET NULL"))
+    id_cliente: Mapped[str] = mapped_column(String(64))
+    canal: Mapped[str] = mapped_column(String(20), server_default="app")
+    texto: Mapped[str | None] = mapped_column(Text)
+    transcripcion: Mapped[str | None] = mapped_column(Text)
+    # Respuesta del agente al capataz; nunca lleva montos (RF-MOV-11).
+    respuesta: Mapped[str | None] = mapped_column(Text)
+    estado: Mapped[str] = mapped_column(String(20), server_default="recibido")
+    recibido_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    adjuntos: Mapped[list["Adjunto"]] = relationship(
+        order_by="Adjunto.id", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class Adjunto(Base):
+    """Evidencia de un reporte: archivo en Supabase Storage (tabla `evidencia`)."""
+
+    __tablename__ = "evidencia"
+    __table_args__ = (CheckConstraint(_en("tipo", TipoAdjunto), name="tipo_valido"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reporte_id: Mapped[int] = mapped_column(ForeignKey("reporte.id", ondelete="CASCADE"))
+    tipo: Mapped[str] = mapped_column(String(12))
+    ruta: Mapped[str] = mapped_column(String(300))
+    nombre: Mapped[str | None] = mapped_column(String(200))
+    # Si es un documento exigido por la BMP, cuál (por ejemplo "Protocolo de torque firmado").
+    documento: Mapped[str | None] = mapped_column(String(160))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AvancePropuesto(Base):
+    """Avance físico acumulado de una sub-etapa en un IWP, propuesto por el agente o por OT.
+
+    El agente propone avance y confianza; nunca montos. Oficina técnica valida, valida parcial
+    (factor sobre el incremento), pide respaldo u observa (RF-AGT-02, RF-AGT-03, RF-EDP-03).
+    """
+
+    __tablename__ = "avance_propuesto"
+    __table_args__ = (
+        CheckConstraint(_fraccion("avance"), name="avance_valido"),
+        CheckConstraint(
+            "confianza IS NULL OR (" + _fraccion("confianza") + ")", name="confianza_valida"
+        ),
+        CheckConstraint(_fraccion("factor_validacion"), name="factor_valido"),
+        CheckConstraint(_en("estado", EstadoAvance), name="estado_valido"),
+        Index("ix_avance_iwp_fecha", "iwp_id", "sub_etapa_orden", "fecha"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="RESTRICT"))
+    iwp_id: Mapped[int] = mapped_column(ForeignKey("iwp.id", ondelete="RESTRICT"))
+    # Orden de la sub-etapa en la BMP de la partida del IWP.
+    sub_etapa_orden: Mapped[int] = mapped_column(SmallInteger)
+    reporte_id: Mapped[int | None] = mapped_column(ForeignKey("reporte.id", ondelete="SET NULL"))
+    fecha: Mapped[date] = mapped_column(Date)
+    avance: Mapped[Decimal] = mapped_column(Fraccion)
+    confianza: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
+    documento_presente: Mapped[bool] = mapped_column(server_default=sql_false())
+    explicacion: Mapped[str | None] = mapped_column(Text)
+    causa_no_avance_id: Mapped[int | None] = mapped_column(
+        ForeignKey("causa_no_avance.id", ondelete="SET NULL")
+    )
+    estado: Mapped[str] = mapped_column(String(20), server_default="propuesto")
+    factor_validacion: Mapped[Decimal] = mapped_column(Numeric(4, 3), server_default="1")
+    comentario: Mapped[str | None] = mapped_column(Text)
+    revisado_por_id: Mapped[int | None] = mapped_column(
+        ForeignKey("persona.id", ondelete="SET NULL")
+    )
+    revisado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Edp(Base):
+    """Estado de pago de un contrato al corte (RF-EDP-01, RF-EDP-05).
+
+    Al enviarlo queda inmutable; una corrección crea una revisión nueva con el mismo número.
+    """
+
+    __tablename__ = "edp"
+    __table_args__ = (
+        UniqueConstraint("contrato_id", "numero", "revision"),
+        CheckConstraint(_en("estado", EstadoEdp), name="estado_valido"),
+        CheckConstraint(_en("moneda", Moneda), name="moneda_valida"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="RESTRICT"))
+    contrato_id: Mapped[int] = mapped_column(ForeignKey("contrato.id", ondelete="RESTRICT"))
+    numero: Mapped[int] = mapped_column(SmallInteger)
+    revision: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+    periodo_desde: Mapped[date | None] = mapped_column(Date)
+    corte: Mapped[date] = mapped_column(Date)
+    estado: Mapped[str] = mapped_column(String(20), server_default="en_revision")
+    moneda: Mapped[str] = mapped_column(String(3))
+    uf_base: Mapped[Decimal | None] = mapped_column(ValorUf)
+    uf_corte: Mapped[Decimal | None] = mapped_column(ValorUf)
+    bruto: Mapped[Decimal] = mapped_column(Monto)
+    reajuste: Mapped[Decimal] = mapped_column(Monto)
+    retencion: Mapped[Decimal] = mapped_column(Monto)
+    amortizacion: Mapped[Decimal] = mapped_column(Monto)
+    descuentos: Mapped[Decimal] = mapped_column(Monto)
+    neto: Mapped[Decimal] = mapped_column(Monto)
+    neto_clp: Mapped[Decimal | None] = mapped_column(Monto)
+    armado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    enviado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    enviado_por_id: Mapped[int | None] = mapped_column(
+        ForeignKey("persona.id", ondelete="SET NULL")
+    )
+
+    lineas: Mapped[list["EdpLinea"]] = relationship(
+        order_by="EdpLinea.codigo", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class EdpLinea(Base):
+    """Línea del EDP por partida, con copia de los datos usados y su trazabilidad (RF-EDP-07)."""
+
+    __tablename__ = "edp_linea"
+    __table_args__ = (
+        UniqueConstraint("edp_id", "partida_id"),
+        CheckConstraint(_en("decision_mandante", DecisionMandante), name="decision_valida"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    edp_id: Mapped[int] = mapped_column(ForeignKey("edp.id", ondelete="CASCADE"))
+    partida_id: Mapped[int] = mapped_column(ForeignKey("partida.id", ondelete="RESTRICT"))
+    # Versión de la BMP con que se calculó; queda congelada con el EDP.
+    bmp_id: Mapped[int | None] = mapped_column(ForeignKey("bmp.id", ondelete="RESTRICT"))
+    codigo: Mapped[str] = mapped_column(String(20))
+    descripcion: Mapped[str] = mapped_column(String(240))
+    unidad: Mapped[str] = mapped_column(String(10))
+    precio_unitario: Mapped[Decimal] = mapped_column(Monto)
+    cantidad_contrato: Mapped[Decimal] = mapped_column(Cantidad)
+    cantidad_anterior: Mapped[Decimal] = mapped_column(Cantidad)
+    cantidad_periodo: Mapped[Decimal] = mapped_column(Cantidad)
+    cantidad_acumulada: Mapped[Decimal] = mapped_column(Cantidad)
+    monto_anterior: Mapped[Decimal] = mapped_column(Monto)
+    monto_periodo: Mapped[Decimal] = mapped_column(Monto)
+    monto_acumulado: Mapped[Decimal] = mapped_column(Monto)
+    pct_acumulado: Mapped[Decimal] = mapped_column(Numeric(7, 2))
+    pendiente_documento: Mapped[Decimal] = mapped_column(Cantidad)
+    sobre_contrato: Mapped[bool] = mapped_column(server_default=sql_false())
+    # Detalle por IWP y sub-etapa: avance, ganado, anterior, período y pendientes.
+    detalle: Mapped[list[dict[str, Any]]] = mapped_column(JSONVariant)
+    requiere_revision: Mapped[bool] = mapped_column(server_default=sql_false())
+    motivo_revision: Mapped[str | None] = mapped_column(Text)
+    decision_mandante: Mapped[str] = mapped_column(String(20), server_default="pendiente")
+    comentario_mandante: Mapped[str | None] = mapped_column(Text)

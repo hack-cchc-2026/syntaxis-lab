@@ -37,6 +37,12 @@ TABLAS = {
     "plantilla_bmp",
     "bmp",
     "sub_etapa",
+    "indice_uf",
+    "reporte",
+    "evidencia",
+    "avance_propuesto",
+    "edp",
+    "edp_linea",
 }
 ROLES_API = ("anon", "authenticated")
 

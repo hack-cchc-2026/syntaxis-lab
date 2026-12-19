@@ -31,6 +31,7 @@ from app.models import (
     Rol,
     Turno,
 )
+from app.seed_edp import sembrar_estado_de_pago
 
 INICIO_OBRA = date(2026, 10, 5)
 
@@ -533,3 +534,4 @@ def sembrar_obra(db: Session, proyectos: dict[str, Proyecto], roles: dict[str, R
             cuadrilla_id=cuadrillas[cuadrilla].id,
             cantidad=Decimal(cantidad),
         )
+    sembrar_estado_de_pago(db, pcs, contrato)
