@@ -23,12 +23,7 @@ export class ErrorApi extends Error {
 type Metodo = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** Llamada a la API con el token de la sesión. Un 401 cierra la sesión (vuelve al ingreso). */
-export async function api<T>(
-  metodo: Metodo,
-  ruta: string,
-  cuerpo?: unknown,
-  signal?: AbortSignal,
-): Promise<T> {
+export async function api<T>(metodo: Metodo, ruta: string, cuerpo?: unknown, signal?: AbortSignal): Promise<T> {
   const sesion = supabase ? (await supabase.auth.getSession()).data.session : null
   const headers: Record<string, string> = {}
   if (sesion) headers.Authorization = `Bearer ${sesion.access_token}`
@@ -112,15 +107,20 @@ export async function apiArchivo(ruta: string, signal?: AbortSignal): Promise<st
   return URL.createObjectURL(await (await revisar(respuesta)).blob())
 }
 
+/** Archivo para descargar: URL del blob y el nombre que propone la API (Content-Disposition). */
+export async function apiDescarga(ruta: string): Promise<{ url: string; nombre: string | null }> {
+  const respuesta = await revisar(await fetch(`${API_URL}${ruta}`, { headers: await autorizacion() }))
+  const nombre = /filename="([^"]+)"/.exec(respuesta.headers.get('Content-Disposition') ?? '')?.[1] ?? null
+  return { url: URL.createObjectURL(await respuesta.blob()), nombre }
+}
+
 /** Lee un text/event-stream con el token de la sesión; EventSource no permite cabeceras. */
 export async function escucharEventos(
   ruta: string,
   alRecibir: (tipo: string, datos: unknown) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const respuesta = await revisar(
-    await fetch(`${API_URL}${ruta}`, { headers: await autorizacion(), signal }),
-  )
+  const respuesta = await revisar(await fetch(`${API_URL}${ruta}`, { headers: await autorizacion(), signal }))
   if (!respuesta.body) return
   const lector = respuesta.body.pipeThrough(new TextDecoderStream()).getReader()
   let pendiente = ''

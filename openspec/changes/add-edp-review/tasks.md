@@ -27,7 +27,8 @@
 - [x] 3.1 Bandeja de revisión web (en la dirección elegida) con evidencia, explicación y acciones; validar en lote; verificar escenario "Revisión enfocada"
   - Hecho (19 dic): pantalla "Estado de pago" con bandeja "Por revisar", explicación del agente, validar / validar parcial / pedir respaldo / observar, validar en lote, volver a armar y envío con confirmación. Escenario "Revisión enfocada" verificado en Chrome (e2e: 4 partidas por revisar, el resto en lote). Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-estado-de-pago.md.
   - Miniaturas de las fotos del capataz en el panel de cada avance, solo para quien revisa; el mandante no las recibe. Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-mi-turno.md.
-- [ ] 3.2 PDF del EDP con anexo fotográfico (WeasyPrint); verificar que se abre y coincide con los montos de la pantalla
+- [x] 3.2 PDF del EDP con anexo fotográfico (WeasyPrint); verificar que se abre y coincide con los montos de la pantalla
+  - `GET /edp/{id}/pdf` (`app/edp/pdf/`): resumen, detalle por partida, firmas y anexo con una foto por reporte de terreno; con los mismos permisos que ver el EDP (mandante solo el suyo y enviado, capataz nunca). Estilo con `tokens.css`, que genera `scripts/tokens.mjs`. Botón "Descargar PDF" en la web. La semilla agrega 8 reportes de diciembre con fotos sintéticas (`app/fotos_demo`). Verificado en Chrome: el líquido del PDF coincide con la pantalla para OT (borrador) y mandante. Revisión UI/UX en docs/revisiones/2026-12-19-ui-ux-pdf-edp.md.
 - [ ] 3.3 Portal del mandante con decisiones por partida y aprobación total; verificar con usuario mandante sintético que no ve otros contratos
 - [ ] 3.4 Memoria de observaciones del mandante y marca de riesgo en el siguiente EDP; prueba con el caso del protocolo
 
