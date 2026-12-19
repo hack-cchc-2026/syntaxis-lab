@@ -816,10 +816,9 @@ function useCargarDocumento() {
 
 // Lo que el mandante devolvió u observó en una partida, y cómo lo gestiona oficina técnica
 const ETQ_MANDANTE = { respaldo: 'El mandante pide más respaldo', rechazada: 'El mandante rechazó la partida', observada: 'Aprobada con observación' }
-function GestionMandante({ r, linea, compacto }) {
+function GestionMandante({ r, linea, compacto, setAviso }) {
   const { s, run } = useApp()
   const cargar = useCargarDocumento()
-  const [aviso, setAviso] = useState('')
   const leccion = (s.lecciones || []).find((x) => x.partida === r.codigo && x.comentario === r.comentario)
   const tarea = linea && r.para && [...linea.faltantes, ...linea.respaldos].find((x) => x.step === r.para.step)
   const pedido = r.gestion?.como === 'capataz' && s.pedidos.find((p) => p.step_id === r.gestion.step)
@@ -840,10 +839,9 @@ function GestionMandante({ r, linea, compacto }) {
         {r.comentario && <p className="comment">“{r.comentario}”<small className="muted"> · mandante, {r.hora}</small></p>}
         {pedido && <p className="muted">{pedido.estado === 'pedido' ? `Pedido a ${r.gestion.capataz} a las ${r.gestion.hora}; Rito le hace seguimiento.` : `${r.gestion.capataz} lo mandó ${pedido.recibido ? `a las ${pedido.recibido}` : ''}. Revísalo y reenvía la partida al mandante.`}</p>}
         {leccion && !compacto && <p className="aprendio"><Icon n="spark" s={14} /> Rito aprendió la lección {leccion.id}: {leccion.prevencion}</p>}
-        {aviso && <p className="muted" role="status">{aviso}</p>}
       </div>
       <div className="item-a">
-        {observada ? (!r.gestion && <button className="btn" onClick={() => run(() => post(`/api/edp/gestion/${r.codigo}`, { como: 'visto' }))}>Entendido</button>) : <>
+        {observada ? (!r.gestion && <button className="btn" onClick={() => run(() => post(`/api/edp/gestion/${r.codigo}`, { como: 'visto' }))}>Marcar como vista</button>) : <>
           {!r.gestion && tarea && <button className="btn primary" onClick={capataz}>Pedírselo a {r.para.capataz}</button>}
           {(!r.gestion || r.llego) && <button className={'btn' + (r.llego ? ' primary' : '')} onClick={reenviar}>{r.llego ? 'Reenviar al mandante' : 'Lo resuelvo yo'}</button>}
           {!r.gestion && tarea && !compacto && <Cargar destino={{ step_id: tarea.step }} documento={`${tarea.documento || 'respaldo'} de ${tarea.nombre}`} onCargar={cargar} />}
@@ -855,6 +853,7 @@ function GestionMandante({ r, linea, compacto }) {
 
 function MandanteOt() {
   const { s } = useApp()
+  const [aviso, setAviso] = useState('')
   const revisadas = s.edp.lineas.filter((l) => l.revision.estado !== 'pendiente' || l.revision.respuesta_ot)
   const pend = new Map(s.mandante_por_gestionar.map((r) => [r.codigo, r]))
   const lecciones = [...(s.lecciones || [])].reverse()
@@ -862,10 +861,11 @@ function MandanteOt() {
     <>
       <div className="card">
         <h3>Revisión del mandante · EDP N° {s.edp.numero}</h3>
+        <p className="muted" role="status">{aviso}</p>
         {!revisadas.length && <p className="muted">El mandante aún no revisa este EDP. Cuando apruebe, observe, pida respaldo o rechace una partida, lo verás aquí para gestionarlo.</p>}
         {revisadas.map((l) => {
           const r = pend.get(l.codigo)
-          if (r) return <GestionMandante key={l.codigo} r={r} linea={l} />
+          if (r) return <GestionMandante key={l.codigo} r={r} linea={l} setAviso={setAviso} />
           const rv = l.revision
           return (
             <div key={l.codigo} className="item quieto">
@@ -901,6 +901,8 @@ function Oficina() {
   const [tab, setTab] = usePestana('rito-ot-pestana', 'revisar')
   const r = s.validacion.resumen
   const linea = (c) => e.lineas.find((l) => l.codigo === c)
+  const [aviso, setAviso] = useState('')
+  const irA = (k) => { setTab(k); setTimeout(() => document.getElementById(`ot-t-${k}`)?.focus(), 0) }
   const tabs = [
     { id: 'revisar', texto: 'Por revisar', n: s.bandeja_total },
     { id: 'edp', texto: 'Validación del EDP', n: r.bloqueadas },
@@ -915,6 +917,7 @@ function Oficina() {
           <p className="muted">Nadie armó planillas: el agente juntó solo lo que necesita una decisión humana.</p>
         </div>
         <Pestanas id="ot" etiqueta="Oficina técnica" tabs={tabs} actual={tab} onCambiar={setTab} />
+        <div role="status">{aviso && <p className="val-aviso"><Icon n="check" s={16} /><span>{aviso}</span><button className="link" onClick={() => setAviso('')}>Cerrar</button></p>}</div>
 
         {tab === 'revisar' && <Panel id="ot" tab="revisar">
         {s.pendientes.map((ev) => (
@@ -933,14 +936,14 @@ function Oficina() {
           </div>
         ))}
 
-        {s.mandante_por_gestionar.map((m) => <GestionMandante key={'m' + m.codigo} r={m} linea={linea(m.codigo)} compacto />)}
+        {s.mandante_por_gestionar.map((m) => <GestionMandante key={'m' + m.codigo} r={m} linea={linea(m.codigo)} compacto setAviso={setAviso} />)}
 
         {escalados.map((p) => (
           <div key={'e' + p.id} className="item alta">
             <div className="item-k alerta">Documento sin respuesta</div>
             <div className="item-b"><b>{p.documento}: {step(p.step_id)?.nombre}</b>
               <p className="muted">Rito se lo pidió a {p.capataz} a las {p.hora} y le recordó a las {p.recordado}. Llama al supervisor o carga el documento en la validación del EDP.</p></div>
-            <div className="item-a"><button className="btn" onClick={() => setTab('edp')}>Ir a la validación</button></div>
+            <div className="item-a"><button className="btn" onClick={() => irA('edp')}>Ir a la validación</button></div>
           </div>
         ))}
 

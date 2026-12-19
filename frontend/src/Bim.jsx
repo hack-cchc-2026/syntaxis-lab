@@ -97,7 +97,7 @@ export default function Bim({ rollup, cwas, partidas, fotos = {}, onFoto }) {
         })
         // Marca sobre cada IWP con fotos de terreno: un alfiler con el color primario de la marca
         const primario = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim()
-        const matPin = new THREE.MeshStandardMaterial({ color: new THREE.Color(primario || 'green'), roughness: 0.4 })
+        const matPin = new THREE.MeshStandardMaterial({ color: new THREE.Color(primario), roughness: 0.4 })
         const bola = new THREE.SphereGeometry(0.7, 16, 12), palo = new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8)
         const pins = []
         for (const id of conFotos ? conFotos.split(',') : []) {
@@ -203,7 +203,7 @@ export default function Bim({ rollup, cwas, partidas, fotos = {}, onFoto }) {
             const texto = `${f.step} · ${f.capataz} · ${fecha(f.fecha)} ${f.hora || ''}${f.texto ? ` · «${f.texto}»` : ''}`
             return <button key={k} className="thumb" title={texto} onClick={() => onFoto?.(f.url, texto)}><img src={f.url} alt={`Foto de ${f.capataz}: ${f.step}`} /></button>
           })}</div>
-          <small className="muted">{tira.length > 6 ? `Las 6 más recientes de ${tira.length}. ` : ''}Toca una para verla en grande.</small>
+          <small className="muted">{tira.length > 6 ? `Las 6 más recientes de ${tira.length}. ` : ''}Haz clic en una para verla en grande.</small>
         </div>)}
     </div>
   )

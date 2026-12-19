@@ -832,18 +832,19 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .btn.chip.on svg { color: var(--ok) }
 
 /* Oficina técnica en pestañas */
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line2); overflow-x: auto }
-.tab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-bottom: 3px solid transparent; background: none; cursor: pointer; font-weight: 600; color: var(--soft); white-space: nowrap; margin-bottom: -1px }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line2); overflow-x: auto; padding: 4px 4px 0 }
+.tab { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-bottom: 3px solid transparent; background: none; cursor: pointer; font-weight: 600; color: var(--soft); white-space: nowrap; margin-bottom: -1px }
 .tab:hover { color: var(--ink) }
+.tab:focus-visible { outline-offset: -3px }
 .tab.on { color: var(--ink); border-bottom-color: var(--primary) }
-.tab-n { min-width: 22px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--primary); color: var(--card); font-size: 12px; line-height: 20px; text-align: center }
+.tab-n { min-width: 22px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--primary); color: var(--card); font-size: var(--text-xs); line-height: 20px; text-align: center }
 .tab-panel { display: grid; gap: 14px }
 .tab-panel:focus-visible { outline-offset: 4px }
 .item.quieto { box-shadow: none; border: 1px solid var(--line); border-left-width: 5px }
 .card .item + .item { margin-top: 10px }
-.aprendio { display: flex; gap: 6px; align-items: flex-start; font-size: 13.5px; color: var(--ok) }
+.aprendio { display: flex; gap: 6px; align-items: flex-start; font-size: var(--text-sm); color: var(--ok) }
 .aprendio svg { flex: none; margin-top: 3px }
-.respuesta-ot { margin: 6px 0 0; font-size: 14px; background: var(--ok-soft); border-radius: var(--radius-sm); padding: 6px 10px }
+.respuesta-ot { margin: 6px 0 0; font-size: var(--text-base); background: var(--ok-soft); border-radius: var(--radius-sm); padding: 6px 10px }
 .lecciones { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px }
 .lecciones li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm) }
 .lecciones li.nueva { border-color: var(--ok); background: var(--ok-soft) }
@@ -852,7 +853,7 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 
 /* Fotos de terreno en el BIM */
 .bim-n.iwp { grid-template-columns: auto auto minmax(0, 1fr) auto auto }
-.bim-foto { display: inline-flex; align-items: center; gap: 3px; color: var(--primary); font-weight: 600; font-size: 12px }
+.bim-foto { display: inline-flex; align-items: center; gap: 3px; color: var(--primary); font-weight: 600; font-size: var(--text-xs) }
 .bim-tip-foto { display: inline-flex; align-items: center; gap: 4px; color: var(--primary) !important }
 .bim-fotos { grid-column: 1 / -1; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; display: grid; gap: 6px }
 .bim-fotos .thumb { width: 96px; height: 72px }
@@ -860,6 +861,6 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .item.apilado .item-b { grid-column: auto }
 .item.apilado .item-a { justify-content: flex-start }
 .leyenda-foto { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap }
-.bim-fotos b { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px }
+.bim-fotos b { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm) }
 .bim-fotos > div { display: flex; flex-wrap: wrap; gap: 6px }
-.bim-fotos small { font-size: 12px }
+.bim-fotos small { font-size: var(--text-xs) }
