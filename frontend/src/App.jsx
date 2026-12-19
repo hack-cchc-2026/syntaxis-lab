@@ -1106,9 +1106,11 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   useEffect(() => {
     if (!flotante) return
     if (window.matchMedia?.('(pointer: fine)').matches) document.getElementById('pregunta-flot')?.focus()
-    const esc = (e) => e.key === 'Escape' && cerrar.current?.()
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
+    // Si hay una foto abierta encima (lightbox), Escape cierra solo la foto y el chat sigue abierto
+    const esc = (e) => e.key === 'Escape' && !document.querySelector('[role="dialog"]') && cerrar.current?.()
+    // En captura, para mirar antes de que la foto se cierre con su propio Escape
+    window.addEventListener('keydown', esc, true)
+    return () => window.removeEventListener('keydown', esc, true)
   }, [flotante])
   const ask = async (text) => {
     if (busy) return
