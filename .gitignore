@@ -1,12 +1,25 @@
+# Secretos: solo se versiona el .env.example de cada app
 .env
 .env.*
 !.env.example
+
+# Dependencias y builds
 node_modules/
+.pnpm-store/
 __pycache__/
 *.pyc
 .venv/
 dist/
 build/
+*.tsbuildinfo
 .expo/
 *.apk
+
+# Los temas generados desde design/tokens.json sí se versionan
+!design/build/
+
+# Cachés de herramientas
+.ruff_cache/
+.pytest_cache/
+
 .DS_Store
