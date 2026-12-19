@@ -99,6 +99,22 @@ class Perfil(Base):
     rol_id: Mapped[int] = mapped_column(ForeignKey("rol.id", ondelete="RESTRICT"))
 
 
+class Invitacion(Base):
+    """Permite el primer ingreso de un correo con un rol en un proyecto (RF-AUT-04)."""
+
+    __tablename__ = "invitacion"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    correo: Mapped[str] = mapped_column(String(254), index=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    proyecto_id: Mapped[int] = mapped_column(ForeignKey("proyecto.id", ondelete="CASCADE"))
+    rol_id: Mapped[int] = mapped_column(ForeignKey("rol.id", ondelete="RESTRICT"))
+    creada_por_id: Mapped[int | None] = mapped_column(ForeignKey("persona.id", ondelete="SET NULL"))
+    vence_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    aceptada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Auditoria(Base):
     """Quién cambió qué y cuándo (RF-ROL-06, RNF-07)."""
 

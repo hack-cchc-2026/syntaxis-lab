@@ -1,12 +1,6 @@
-"""La migración inicial crea las tablas de acceso y coincide con los modelos (tarea 1.4).
+"""Las migraciones crean las tablas de acceso y coinciden con los modelos (tarea 1.4)."""
 
-Usa una base de pruebas aparte (TEST_DATABASE_URL), porque baja y sube las migraciones.
-Sin esa variable la prueba se salta, salvo que REQUIRE_TEST_DB=1 (así corre en CI).
-"""
-
-import os
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from alembic.autogenerate import compare_metadata
@@ -18,25 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from alembic import command
 from app.db import Base
 
-TABLAS = {"persona", "rol", "permiso", "proyecto", "perfil", "auditoria"}
-BACKEND = Path(__file__).resolve().parents[1]
-
-
-@pytest.fixture(scope="module")
-def db_url() -> str:
-    url = os.environ.get("TEST_DATABASE_URL")
-    if not url:
-        if os.environ.get("REQUIRE_TEST_DB") == "1":
-            pytest.fail("REQUIRE_TEST_DB=1 pero falta TEST_DATABASE_URL")
-        pytest.skip("Sin TEST_DATABASE_URL: se omite la prueba de migraciones")
-    return url
-
-
-@pytest.fixture(scope="module")
-def alembic_cfg(db_url: str) -> Config:
-    cfg = Config(str(BACKEND / "alembic.ini"))
-    cfg.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
-    return cfg
+TABLAS = {"persona", "rol", "permiso", "proyecto", "perfil", "auditoria", "invitacion"}
 
 
 @pytest.fixture(scope="module")
