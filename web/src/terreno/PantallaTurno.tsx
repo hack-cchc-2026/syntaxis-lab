@@ -18,6 +18,7 @@ import { formatear } from '../lib/formato'
 import { botonPrimario, botonSecundario, entrada, foco } from '../ui/clases'
 import { Aviso, Cargando } from '../ui/componentes'
 import { FotoEvidencia, miniatura } from '../ui/FotoEvidencia'
+import { guardarBorrador, leerBorrador } from './borrador'
 
 // Mi turno: el capataz informa el avance con texto y fotos y Rito, el agente de terreno, responde
 // mostrando sus pasos (add-edp-review 2.1 y 2.3; RF-AGT-01 a RF-AGT-04). Aquí no hay montos,
@@ -132,7 +133,7 @@ async function reducir(archivo: File): Promise<File> {
   }
 }
 
-export function PantallaTurno({ proyectoId }: { proyectoId: number }) {
+export function PantallaTurno({ proyectoId, personaId }: { proyectoId: number; personaId: number }) {
   const hoy = useDatos<Hoy>(`/proyectos/${proyectoId}/hoy`)
   const [enCurso, setEnCurso] = useState<EnCurso | null>(null)
 
@@ -224,6 +225,7 @@ export function PantallaTurno({ proyectoId }: { proyectoId: number }) {
           </ol>
         </div>
         <Redactor
+          personaId={personaId}
           proyectoId={proyectoId}
           ocupado={ocupado}
           sugerencias={(ultimo?.respuestas_rapidas ?? []).filter(Boolean)}
@@ -414,18 +416,20 @@ function Respuesta({ resultado }: { resultado: Respondido }) {
 }
 
 function Redactor({
+  personaId,
   proyectoId,
   ocupado,
   sugerencias,
   onEnviado,
 }: {
+  personaId: number
   proyectoId: number
   ocupado: boolean
   sugerencias: string[]
   onEnviado: (reporte: Reporte, fotos: string[]) => void
 }) {
-  const claveBorrador = `rito-borrador-${proyectoId}`
-  const [texto, setTexto] = useState(() => localStorage.getItem(claveBorrador) ?? '')
+  const [inicial] = useState(() => leerBorrador(personaId, proyectoId))
+  const [texto, setTexto] = useState(inicial.texto)
   const [fotos, setFotos] = useState<{ archivo: File; url: string }[]>([])
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState<{
@@ -433,8 +437,9 @@ function Redactor({
     mensaje: string
   } | null>(null)
   const [nota, setNota] = useState<string | null>(null)
-  // El mismo id en cada reintento: si se perdió la respuesta, la API no duplica el reporte.
-  const idCliente = useRef<string>(crypto.randomUUID())
+  // El mismo id en cada reintento, también tras recargar: si se perdió la respuesta, la API no
+  // duplica el reporte. Se guarda con el borrador y cambia solo cuando el envío se confirma.
+  const idCliente = useRef<string>(inicial.idCliente)
   const camara = useRef<HTMLInputElement>(null)
   const galeria = useRef<HTMLInputElement>(null)
   const enLinea = useSyncExternalStore(suscribirConexion, () => navigator.onLine)
@@ -444,8 +449,7 @@ function Redactor({
   function escribir(valor: string) {
     setTexto(valor)
     setError(null)
-    if (valor) localStorage.setItem(claveBorrador, valor)
-    else localStorage.removeItem(claveBorrador)
+    guardarBorrador(personaId, proyectoId, { texto: valor, idCliente: idCliente.current })
   }
 
   async function agregar(archivos: FileList | null) {
@@ -467,18 +471,21 @@ function Redactor({
     )
   }
 
-  async function enviar(contenido: string, adjuntas: { archivo: File; url: string }[]) {
+  // Una respuesta rápida va con su propio id y no toca el borrador que se esté escribiendo.
+  async function enviar(contenido: string, adjuntas: { archivo: File; url: string }[], rapidaId?: string) {
     const formulario = new FormData()
-    formulario.append('id_cliente', idCliente.current)
+    formulario.append('id_cliente', rapidaId ?? idCliente.current)
     if (contenido.trim()) formulario.append('texto', contenido.trim())
     for (const f of adjuntas) formulario.append('fotos', f.archivo)
     setEnviando(true)
     setError(null)
     try {
       const reporte = await apiFormulario<Reporte>(`/proyectos/${proyectoId}/reportes`, formulario)
-      idCliente.current = crypto.randomUUID()
-      escribir('')
-      setFotos([])
+      if (!rapidaId) {
+        idCliente.current = crypto.randomUUID()
+        escribir('')
+        setFotos([])
+      }
       setNota(null)
       onEnviado(
         reporte,
@@ -504,10 +511,7 @@ function Redactor({
 
   function rapida(s: string) {
     if (/foto/i.test(s)) camara.current?.click()
-    else {
-      idCliente.current = crypto.randomUUID()
-      void enviar(s, [])
-    }
+    else void enviar(s, [], crypto.randomUUID())
   }
 
   const bloqueado = ocupado || enviando

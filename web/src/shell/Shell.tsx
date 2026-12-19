@@ -97,7 +97,9 @@ export function Shell({ me, cambiando, onCambiarProyecto, onCerrarSesion }: Prop
       </Aviso>
     )
   } else if (proyectoId && actual?.pantalla === 'turno') {
-    contenido = <PantallaTurno key={proyectoId} proyectoId={proyectoId} />
+    contenido = (
+      <PantallaTurno key={`${me.persona.id}-${proyectoId}`} proyectoId={proyectoId} personaId={me.persona.id} />
+    )
   } else if (!proyectoId || !actual || actual.id === '') {
     contenido = <Inicio me={me} />
   } else if (actual.id === 'edp') {
