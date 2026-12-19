@@ -1,9 +1,12 @@
 """API del estado de pago: armar al corte, ver y enviar (add-edp-review 1.3).
 
 Permisos (app/matriz.py): armar es editar en `edp`, ver es ver en `edp` y enviar es aprobar en
-`revision_edp`. El capataz no tiene ninguno: nunca ve el EDP ni sus montos (RF-ROL-07).
+`revision_edp`. El capataz no tiene ninguno: nunca ve el EDP ni sus montos (RF-ROL-07). La
+decisión sobre el EDP enviado (aprobar en `edp`) es solo del rol mandante, sobre los contratos de
+su empresa (add-edp-review 3.3, RF-EDP-06).
 """
 
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -15,11 +18,19 @@ from sqlalchemy.orm import Session
 
 from app.acceso import ContextoAcceso, requiere
 from app.db import get_db
-from app.edp.armado import ErrorArmado, armar_edp, decidir_linea, enviar_edp, validar_en_lote
+from app.edp.armado import (
+    ErrorArmado,
+    armar_edp,
+    crear_revision,
+    decidir_linea,
+    enviar_edp,
+    validar_en_lote,
+)
+from app.edp.mandante import aprobar_edp, decidir_partida, devolver_edp
 from app.edp.pdf import PdfNoDisponible, generar_pdf
 from app.maestros.crud import auditar
 from app.maestros.tipos import Numero
-from app.models import Accion, Contrato, Edp, EdpLinea, EstadoEdp
+from app.models import Accion, Contrato, DecisionMandante, Edp, EdpLinea, EstadoEdp
 
 router = APIRouter(tags=["edp"])
 Db = Annotated[Session, Depends(get_db)]
@@ -96,6 +107,11 @@ class DecisionLinea(BaseModel):
     comentario: str | None = Field(default=None, max_length=500)
 
 
+class DecisionDelMandante(BaseModel):
+    decision: DecisionMandante
+    comentario: str | None = Field(default=None, max_length=500)
+
+
 class ResultadoLote(BaseModel):
     validados: int
     edp: EdpLeer
@@ -149,6 +165,7 @@ def _para_mandante(edp: Edp) -> dict[str, Any]:
     datos = EdpLeer.model_validate(edp).model_dump(mode="json")
     for linea in datos["lineas"]:
         linea["motivo_revision"] = None
+        linea["requiere_revision"] = False
         for detalle in linea["detalle"]:
             for campo in CAMPOS_INTERNOS:
                 detalle.pop(campo, None)
@@ -372,3 +389,98 @@ def validar_lote(
     db.commit()
     db.refresh(edp)
     return {"validados": validados, "edp": edp}
+
+
+def _del_mandante(db: Session, ctx: ContextoAcceso, edp_id: int) -> Edp:
+    """EDP de un contrato de la empresa de quien decide; solo el mandante decide por el mandante."""
+    edp = db.get(Edp, edp_id)
+    contrato = db.get(Contrato, edp.contrato_id) if edp else None
+    if edp is None or contrato is None or not _visible(ctx, contrato, edp):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
+    if not _solo_mandante(ctx):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el mandante decide sobre el EDP.")
+    return edp
+
+
+Mandante = Annotated[ContextoAcceso, Depends(requiere("edp", Accion.APROBAR, _proyecto_del_edp))]
+
+
+@router.post("/edp/{edp_id}/lineas/{linea_id}/mandante", response_model=EdpLeer)
+def decidir_como_mandante(
+    edp_id: int, linea_id: int, datos: DecisionDelMandante, db: Db, ctx: Mandante
+) -> dict[str, Any]:
+    """Aprobar, observar, pedir respaldo o rechazar una partida del EDP enviado."""
+    edp = _del_mandante(db, ctx, edp_id)
+    linea = db.get(EdpLinea, linea_id)
+    if linea is None or linea.edp_id != edp.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
+    try:
+        decidir_partida(db, edp, linea, datos.decision, datos.comentario)
+    except ErrorArmado as error:
+        db.rollback()
+        raise _conflicto(error) from error
+    auditar(
+        db,
+        ctx.persona,
+        "edp",
+        edp.id,
+        "decision_mandante",
+        None,
+        {"partida": linea.codigo} | datos.model_dump(mode="json"),
+    )
+    db.commit()
+    db.refresh(edp)
+    return _para_mandante(edp)
+
+
+@router.post("/edp/{edp_id}/aprobar", response_model=EdpLeer)
+def aprobar(edp_id: int, db: Db, ctx: Mandante) -> dict[str, Any]:
+    """El mandante aprueba el EDP completo."""
+    return _cerrar_como_mandante(db, ctx, edp_id, aprobar_edp, "aprobar")
+
+
+@router.post("/edp/{edp_id}/devolver", response_model=EdpLeer)
+def devolver(edp_id: int, db: Db, ctx: Mandante) -> dict[str, Any]:
+    """El mandante devuelve el EDP a oficina técnica con sus observaciones."""
+    return _cerrar_como_mandante(db, ctx, edp_id, devolver_edp, "devolver")
+
+
+def _cerrar_como_mandante(
+    db: Session,
+    ctx: ContextoAcceso,
+    edp_id: int,
+    accion: Callable[[Session, Edp], Edp],
+    nombre: str,
+) -> dict[str, Any]:
+    edp = _del_mandante(db, ctx, edp_id)
+    antes = _resumen(edp)
+    try:
+        accion(db, edp)
+    except ErrorArmado as error:
+        db.rollback()
+        raise _conflicto(error) from error
+    auditar(db, ctx.persona, "edp", edp.id, nombre, antes, _resumen(edp))
+    db.commit()
+    db.refresh(edp)
+    return _para_mandante(edp)
+
+
+@router.post("/edp/{edp_id}/revision", response_model=EdpLeer, status_code=201)
+def revisar_observado(
+    edp_id: int,
+    db: Db,
+    ctx: Annotated[
+        ContextoAcceso, Depends(requiere("revision_edp", Accion.EDITAR, _proyecto_del_edp))
+    ],
+) -> Edp:
+    """Oficina técnica crea la revisión del EDP que el mandante devolvió (RF-EDP-05)."""
+    edp = _edp_en_proceso(db, edp_id)
+    try:
+        nueva = crear_revision(db, edp, ctx.persona.id)
+    except ErrorArmado as error:
+        db.rollback()
+        raise _conflicto(error) from error
+    auditar(db, ctx.persona, "edp", nueva.id, "crear_revision", _resumen(edp), _resumen(nueva))
+    db.commit()
+    db.refresh(nueva)
+    return nueva

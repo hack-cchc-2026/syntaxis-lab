@@ -14,6 +14,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.edp import memoria
 from app.edp.calculo import (
     CERO,
     AvanceSubEtapa,
@@ -30,6 +31,7 @@ from app.models import (
     AvancePropuesto,
     Bmp,
     Contrato,
+    DecisionMandante,
     Edp,
     EdpLinea,
     EstadoAvance,
@@ -42,6 +44,8 @@ from app.models import (
 UMBRAL_CONFIANZA = Decimal("0.85")  # design.md, decisión 3
 # Avances que oficina técnica aún no valida.
 PENDIENTES = (EstadoAvance.PROPUESTO, EstadoAvance.RESPALDO_PEDIDO, EstadoAvance.OBSERVADO)
+# Prefijo del comentario de un avance que vuelve a la bandeja por una observación del mandante.
+COMENTARIO_MANDANTE = "Mandante: "
 
 
 class ErrorArmado(Exception):
@@ -124,7 +128,10 @@ def _motivos(linea: LineaEdp, avances: list[AvancePropuesto], umbral: Decimal) -
         elif a.estado == EstadoAvance.RESPALDO_PEDIDO:
             motivos.append("Respaldo pedido al capataz")
         elif a.estado == EstadoAvance.OBSERVADO:
-            motivos.append("Avance observado por oficina técnica")
+            del_mandante = (a.comentario or "").startswith(COMENTARIO_MANDANTE)
+            motivos.append(
+                f"Avance observado por {'el mandante' if del_mandante else 'oficina técnica'}"
+            )
     sin_validar = any(a.estado in PENDIENTES for a in avances)
     if sin_validar:
         motivos.extend(f"Falta {doc}" for doc in linea.documentos_faltantes)
@@ -177,6 +184,15 @@ def armar_edp(
         # Sigue en revisión: se vuelve a armar sobre la misma fila (mismo id para la web).
         existente = ultimo
         numero, revision = ultimo.numero, ultimo.revision
+    elif ultimo is not None and ultimo.estado == EstadoEdp.OBSERVADO:
+        # El mandante lo devolvió: se corrige con una revisión al mismo corte (RF-EDP-05).
+        if corte != ultimo.corte:
+            raise ErrorArmado(
+                f"El mandante observó el EDP {ultimo.numero}: corrígelo con una revisión al "
+                f"mismo corte ({ultimo.corte:%d-%m-%Y}) antes de armar el siguiente.",
+                "corte",
+            )
+        numero, revision = ultimo.numero, ultimo.revision + 1
     elif ultimo is not None:
         if corte <= ultimo.corte:
             raise ErrorArmado(
@@ -300,8 +316,12 @@ def armar_edp(
         db.flush()
     else:
         edp = Edp(**campos)
+    recuerdo = memoria.observaciones(db, contrato.id)
     for partida, bmp, linea, usados in filas:
         motivos = _motivos(linea, list(usados.values()), umbral)
+        if any(a.estado in PENDIENTES for a in usados.values()):
+            # Lo que el mandante ya objetó va primero, mientras quede algo por decidir.
+            motivos[:0] = memoria.avisos(recuerdo, linea.codigo, linea.pendiente_documento, numero)
         if bmp is None:
             motivos.insert(0, "La partida no tiene BMP vigente al corte")
         edp.lineas.append(
@@ -369,7 +389,7 @@ def decidir_linea(
     edp: Edp,
     linea: EdpLinea,
     accion: str,
-    persona_id: int,
+    persona_id: int | None,
     porcentaje: Decimal | None = None,
     comentario: str | None = None,
 ) -> Edp:
@@ -450,3 +470,41 @@ def enviar_edp(db: Session, edp: Edp, persona_id: int | None) -> Edp:
     edp.enviado_por_id = persona_id
     db.flush()
     return edp
+
+
+def crear_revision(db: Session, edp: Edp, persona_id: int | None) -> Edp:
+    """Revisión del EDP que el mandante devolvió (RF-EDP-05, RF-EDP-06).
+
+    Los avances del período de cada partida objetada vuelven a la bandeja de oficina técnica con
+    el comentario del mandante: lo observado o rechazado queda observado y un pedido de respaldo
+    queda como respaldo pedido al capataz. La revisión se arma al mismo corte.
+    """
+    if edp.estado != EstadoEdp.OBSERVADO:
+        raise ErrorArmado(f"El EDP {edp.numero} no está observado por el mandante.")
+    ultimo = ultimo_edp(db, edp.contrato_id)
+    if ultimo is None or ultimo.id != edp.id:
+        raise ErrorArmado(f"El EDP {edp.numero} ya tiene una revisión más reciente.")
+    for linea in edp.lineas:
+        if linea.decision_mandante not in memoria.VERBOS:
+            continue
+        ids = [
+            int(d["avance_id"])
+            for d in linea.detalle
+            if d.get("avance_id") is not None
+            and (edp.periodo_desde is None or d.get("fecha", "") >= edp.periodo_desde.isoformat())
+        ]
+        estado = (
+            EstadoAvance.RESPALDO_PEDIDO
+            if linea.decision_mandante == DecisionMandante.RESPALDO
+            else EstadoAvance.OBSERVADO
+        )
+        # Sin tocar el factor: una validación parcial sigue valiendo hasta que OT decida de nuevo.
+        for avance in db.scalars(select(AvancePropuesto).where(AvancePropuesto.id.in_(ids))):
+            avance.estado = estado
+            avance.comentario = COMENTARIO_MANDANTE + (linea.comentario_mandante or "")
+            avance.revisado_por_id = persona_id
+            avance.revisado_en = datetime.now(UTC)
+    db.flush()
+    contrato = db.get(Contrato, edp.contrato_id)
+    assert contrato is not None
+    return armar_edp(db, contrato, edp.corte)

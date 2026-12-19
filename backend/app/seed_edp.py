@@ -19,7 +19,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.edp.armado import armar_edp, enviar_edp
+from app.edp.armado import armar_edp, crear_revision, decidir_linea, enviar_edp
+from app.edp.mandante import aprobar_edp, decidir_partida, devolver_edp
 from app.maestros.bmp import bmp_vigente
 from app.models import (
     Adjunto,
@@ -29,7 +30,6 @@ from app.models import (
     DecisionMandante,
     Edp,
     EstadoAvance,
-    EstadoEdp,
     EstadoReporte,
     IndiceUf,
     Iwp,
@@ -289,11 +289,35 @@ def sembrar_estado_de_pago(db: Session, proyecto: Proyecto, contrato: Contrato) 
     for corte in CORTES:
         edp = armar_edp(db, contrato, corte)
         enviar_edp(db, edp, persona_id=None)
-        edp.estado = EstadoEdp.APROBADO
-        for linea in edp.lineas:
-            linea.decision_mandante = DecisionMandante.APROBADA
-        db.flush()
+        if corte == CORTES[-1]:
+            edp = _rechazado_y_corregido(db, edp)
+        aprobar_edp(db, edp)
     armar_edp(db, contrato, CORTE_ACTUAL)
+
+
+def _rechazado_y_corregido(db: Session, edp: Edp) -> Edp:
+    """Historia para la memoria del mandante (add-edp-review 3.4): el mandante rechaza en el EDP 2
+    una partida a la que le falta el protocolo, oficina técnica corrige en una revisión y el
+    mandante la aprueba. El EDP 3 marca después el riesgo en las partidas sin documento."""
+    faltantes = [
+        (linea, d["documento_faltante"])
+        for linea in edp.lineas
+        for d in linea.detalle
+        if d.get("documento_faltante")
+    ]
+    if not faltantes:
+        return edp
+    # De preferencia un protocolo: es el caso del guion de la demo.
+    linea, documento = next((f for f in faltantes if "protocolo" in f[1].lower()), faltantes[0])
+    comentario = f"Falta el {documento[0].lower()}{documento[1:]}. Sin ese documento no la apruebo."
+    decidir_partida(db, edp, linea, DecisionMandante.RECHAZADA, comentario)
+    devolver_edp(db, edp)
+    revision = crear_revision(db, edp, persona_id=None)
+    while (
+        pendiente := next((x for x in revision.lineas if x.requiere_revision), None)
+    ) is not None:
+        revision = decidir_linea(db, revision, pendiente, "validar", persona_id=None)
+    return enviar_edp(db, revision, persona_id=None)
 
 
 def reiniciar_estado_de_pago(db: Session, proyecto: Proyecto) -> None:
