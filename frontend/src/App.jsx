@@ -41,6 +41,8 @@ const I = {
   pdf: 'M7 3h7l4 4v14H7zM14 3v4h4M9.5 13h5M9.5 16.5h5',
   video: 'M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5',
   sheet: 'M4 4h16v16H4zM4 9.5h16M4 14.5h16M10 4v16',
+  alert: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  chev: 'M9 6l6 6-6 6',
 }
 const ICONO_ADJ = { foto: 'camera', video: 'video', pdf: 'pdf', planilla: 'sheet', texto: 'sheet', audio: 'mic' }
 
@@ -56,6 +58,27 @@ function PorEnviar({ files, setFiles }) {
   if (!files.length) return null
   return <div className="files">{files.map((f, i) => <span key={i}><Icon n={ICONO_ADJ[tipoDe(f)] || 'clip'} s={14} />{f.name}<button aria-label={`Quitar ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon n="x" s={12} /></button></span>)}</div>
 }
+// Aviso de lo que llegó en vivo desde otro dispositivo (el capataz en la APK, oficina técnica en la web)
+function AvisoVivo({ chat }) {
+  const [aviso, setAviso] = useState(null)
+  useEffect(() => {
+    let t
+    setAviso(null) // al cambiar de capataz no queda el aviso del anterior
+    // En la app del capataz solo se avisa lo de su propio chat
+    const f = (e) => {
+      const { chats } = e.detail
+      if (chat && chats && !chats.includes(chat)) return
+      setAviso(e.detail)
+      clearTimeout(t)
+      t = setTimeout(() => setAviso(null), 6000)
+    }
+    window.addEventListener('edp-vivo', f)
+    return () => { window.removeEventListener('edp-vivo', f); clearTimeout(t) }
+  }, [chat])
+  return <div className="aviso-vivo" role="status" aria-live="polite">{aviso && <><span className="punto" aria-hidden="true" /><b>En vivo</b><span>{(chat && aviso.texto_capataz) || aviso.texto}</span></>}</div>
+}
+const EnVivo = ({ v }) => v?.conectado ? <span className="chip-vivo" title="Los avances se sincronizan entre el teléfono y la web"><span className="punto" aria-hidden="true" />En vivo</span> : null
+
 function Grabando({ voz }) {
   return <div className="grabando"><span className="sr-only" role="status">Grabando nota de voz</span><span className="rec" aria-hidden="true" /><b aria-hidden="true">{reloj(voz.segundos)}</b><span className="parcial">{voz.parcial || (vozTranscribe ? 'Te escucho…' : 'Grabando…')}</span></div>
 }
@@ -153,6 +176,7 @@ export default function App() {
             ))}
           </nav>
           <div className="tools">
+            <EnVivo v={s.vivo} />
             <button className="btn chip" onClick={() => setShowCfg(true)} title="Modelo y esfuerzo de la IA">
               <i className={cfg.has_key ? 'dot on' : 'dot'} />{cfg.has_key ? `${shortModel(cfg.model)} · ${cfg.effort}` : 'IA simulada'}<Icon n="cog" s={16} />
             </button>
@@ -189,6 +213,7 @@ export default function App() {
         {showCfg && <Config cfg={cfg} onClose={() => { setShowCfg(false); load() }} />}
         <TextDialog />
       </div>
+      <AvisoVivo />
       <Lightbox />
     </Ctx.Provider>
   )
@@ -297,11 +322,13 @@ function AppCapataz({ err, setErr }) {
             {s.cuadrillas.flatMap((x) => x.turnos.map((t) => <option key={x.id + t.id} value={`${x.id}-${t.id}`}>{t.capataz} · {x.nombre} · {s.turnos[t.id].nombre.toLowerCase()}</option>))}
           </select>
         </label>
+        <EnVivo v={s.vivo} />
         <button className={'btn' + (verTareas ? ' primary' : '')} aria-expanded={verTareas} aria-controls="solo-tareas" onClick={() => setVerTareas(!verTareas)}>
           <Icon n="check" s={16} /> Tareas ({tareas.length})
         </button>
       </header>
       {s.clima && <p className="solo-clima"><Icon n="rain" s={18} /><span><b>Hoy</b> {s.clima.hoy}. <b>Mañana</b> {s.clima.manana}.</span></p>}
+      <AvisoVivo chat={`${c.id}-${tu.id}`} />
       {err && <div className="banner err" role="alert">{err}<button className="link" onClick={() => setErr('')}>Cerrar</button></div>}
       {verTareas && (
         <section id="solo-tareas" className="solo-tareas" aria-label="Tareas de hoy">
@@ -429,6 +456,88 @@ function TaskCard({ k }) {
 }
 
 /* ============================================================ OFICINA TÉCNICA */
+/* ------------------------------------------------------------ validación del EDP (la corre el código) */
+const ICO_VAL = { ok: 'check', obs: 'alert', bloq: 'x' }
+const ETQ_LINEA = { lista: 'Lista', observada: 'Observada', bloqueada: 'Bloqueada' }
+function Controles({ items }) {
+  return <ul className="val-ctl">{items.map((c) => <li key={c.id} className={c.estado}><Icon n={ICO_VAL[c.estado]} s={16} /><span><b>{c.nombre}</b><small>{c.detalle}</small></span></li>)}</ul>
+}
+function Cargar({ destino, documento, texto = 'Cargar documento', onCargar }) {
+  return (
+    <label className="btn sm">
+      {texto}
+      <input type="file" className="sr-only" aria-label={`${texto}: ${documento}`} accept="image/*,application/pdf,.pdf" onChange={onCargar(destino)} />
+    </label>
+  )
+}
+function ValidacionEdp() {
+  const { s, run, runAgent } = useApp()
+  const v = s.validacion, r = v.resumen
+  const porPedir = v.lineas.flatMap((l) => l.documentos).filter((d) => !d.pedido).length
+  const recibidos = s.pedidos.filter((p) => p.estado === 'recibido')
+  const faltanMandante = v.cumplimiento.filter((d) => d.estado !== 'ok').length
+  const faltan = r.documentos_faltantes + faltanMandante
+  const cargar = (destino) => (e) => {
+    const fs = [...(e.target.files || [])]
+    e.target.value = ''
+    if (!fs.length) return
+    const fd = new FormData()
+    Object.entries(destino).forEach(([k, x]) => fd.append(k, x))
+    fs.forEach((f) => fd.append('archivo', f))
+    runAgent('Rito está revisando el documento', '/api/edp/documento', fd)
+  }
+  return (
+    <section className="card val-edp" aria-labelledby="val-edp-h">
+      <div className="card-h">
+        <h3 id="val-edp-h">Validación del EDP N° {s.edp.numero}</h3>
+        {porPedir > 0 && <button className="btn primary" onClick={() => run(() => post('/api/edp/pedir-todos'))}>Pedir {porPedir} {porPedir === 1 ? 'documento' : 'documentos'} a las cuadrillas</button>}
+      </div>
+      <p className="muted">El código revisa cada partida antes de firmar: valores, respaldo en terreno y documentos que exige la BMP. Se actualiza en vivo con lo que mandan los capataces.</p>
+      <div className="val-res">
+        <div className="lista"><b>{r.listas}</b><span>partidas listas</span><small>{mm(r.monto_listo)}</small></div>
+        <div className="observada"><b>{r.observadas}</b><span>observadas</span><small>{mm(r.monto_observado)}</small></div>
+        <div className="bloqueada"><b>{r.bloqueadas}</b><span>bloqueadas</span><small>{mm(r.monto_bloqueado)}</small></div>
+        <div><b>{faltan}</b><span>{faltan === 1 ? 'documento falta' : 'documentos faltan'}</span><small>{r.documentos_faltantes} de partidas · {faltanMandante} del mandante</small><small>{r.documentos_pedidos} pedidos a terreno</small></div>
+      </div>
+
+      <h4>Valores calculados</h4>
+      <Controles items={v.controles} />
+
+      <h4>Partidas</h4>
+      <ul className="val-lin">{v.lineas.map((l) => (
+        <li key={l.codigo} className={l.estado}>
+          <details>
+            <summary><span className="chev"><Icon n="chev" s={16} /></span><span className={'tag ' + l.estado}>{ETQ_LINEA[l.estado]}</span><b>{l.codigo}</b><span className="desc">{l.descripcion}</span><span className="monto">{mm(l.monto)}</span></summary>
+            <Controles items={l.checks} />
+            {l.documentos.length > 0 && <ul className="val-docs">{l.documentos.map((d) => (
+              <li key={d.step}>
+                <span><b>{d.documento}</b><small>{d.nombre}</small></span>
+                {d.pedido ? <span className="tag observada">Pedido a terreno · {d.pedido.hora}</span>
+                  : <button className="btn sm" aria-label={`Pedir al capataz: ${d.documento} de ${d.nombre}`} onClick={() => run(() => post('/api/edp/pedir-respaldo', { step_id: d.step }))}>Pedir al capataz</button>}
+                <Cargar destino={{ step_id: d.step }} documento={`${d.documento} de ${d.nombre}`} onCargar={cargar} />
+              </li>))}</ul>}
+          </details>
+        </li>))}</ul>
+
+      <h4>Documentos del mandante</h4>
+      <ul className="val-docs">{v.cumplimiento.map((d) => (
+        <li key={d.id}>
+          <span className={'tag ' + (d.estado === 'ok' ? 'lista' : 'bloqueada')}>{d.estado === 'ok' ? 'Cargado' : 'Falta'}</span>
+          <span>{d.documento}</span>
+          {d.estado !== 'ok' && <Cargar destino={{ cumplimiento_id: d.id }} documento={d.documento} texto="Cargar" onCargar={cargar} />}
+        </li>))}</ul>
+
+      {(v.documentos.length > 0 || recibidos.length > 0) && <>
+        <h4>Documentos recibidos</h4>
+        <ul className="val-ctl">
+          {recibidos.map((p) => <li key={'p' + p.id} className="ok"><Icon n="check" s={16} /><span><b>{p.documento}</b><small>{s.steps.find((x) => x.id === p.step_id)?.nombre} · recibido {p.recibido}</small></span></li>)}
+          {v.documentos.filter((d) => !d.aceptado).map((d) => <li key={'d' + d.id} className="obs"><Icon n="alert" s={16} /><span><b>{d.para}</b><small>{d.archivo} · {d.hora} · {d.observacion}</small></span></li>)}
+        </ul>
+      </>}
+    </section>
+  )
+}
+
 function Oficina() {
   const { s, run, runAgent, setRol } = useApp()
   const e = s.edp, t = e.totales, a = s.analisis_edp
@@ -441,6 +550,8 @@ function Oficina() {
           <h2>{s.bandeja_total ? `Tienes ${s.bandeja_total} ${s.bandeja_total === 1 ? 'cosa' : 'cosas'} por revisar` : 'Bandeja al día'}</h2>
           <p className="muted">Nadie armó planillas: el agente juntó solo lo que necesita una decisión humana.</p>
         </div>
+
+        <ValidacionEdp />
 
         {s.pendientes.map((ev) => (
           <div key={ev.id} className="item">
@@ -524,7 +635,7 @@ function Oficina() {
         </div>
         <div className="card">
           <h3>Documentos del mandante</h3>
-          <ul className="check">{s.cumplimiento.map((d) => <li key={d.id} className={'c-' + d.estado}><i />{d.documento}</li>)}</ul>
+          <ul className="check">{s.validacion.cumplimiento.map((d) => <li key={d.id} className={'c-' + d.estado}><i />{d.documento}</li>)}</ul>
         </div>
         <div className="card">
           <h3>Producción por turno hoy</h3>
