@@ -1084,33 +1084,29 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   const [files, setFiles] = useState([])
   const [live, setLive] = useState(null)
   const end = useRef(null)
-  const pregunta = useRef(null)
-  const titulo = useRef(null)
-  const panel = useRef(null)
   const voz = useNotaDeVoz()
   const busy = act?.path === '/api/gerencia'
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [s.chat_gerencia.length, live])
-  // Al abrir el chat flotante, el foco va a la pregunta; en pantallas táctiles va al título, para no abrir el teclado
-  useEffect(() => {
-    if (!flotante) return
-    const fino = window.matchMedia?.('(pointer: fine)').matches
-    ;(fino ? pregunta : titulo).current?.focus()
-  }, [flotante])
-  // Escape cierra el chat flotante aunque el foco esté en la página. Si hay una nota de voz en curso, primero la
-  // descarta; con un diálogo o una foto abierta no hace nada. El foco vuelve al botón solo si estaba en el chat.
+  // Flotante: al abrir, el foco va a la pregunta; en pantallas táctiles va al título, para no abrir el teclado.
+  // Escape lo cierra aunque el foco esté en la página, salvo con un diálogo o una foto abierta; si hay una nota de voz
+  // en curso, primero la descarta. El foco vuelve al botón solo si estaba dentro del chat.
+  const panel = useRef(null)
+  const titulo = useRef(null)
   const actual = useRef(null)
   actual.current = { voz, onClose }
   useEffect(() => {
     if (!flotante) return
-    const alTeclear = (e) => {
+    if (window.matchMedia?.('(pointer: fine)').matches) document.getElementById('pregunta-flot')?.focus()
+    else titulo.current?.focus()
+    const esc = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
       if (document.querySelector('.modal, .lightbox')) return
       const { voz: v, onClose: cerrar } = actual.current
       if (v.grabando) { v.cancelar(); return }
-      cerrar(panel.current?.contains(document.activeElement))
+      cerrar?.(panel.current?.contains(document.activeElement))
     }
-    document.addEventListener('keydown', alTeclear)
-    return () => document.removeEventListener('keydown', alTeclear)
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
   }, [flotante])
   const ask = async (text) => {
     if (busy) return
@@ -1151,7 +1147,7 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
           <Grabando voz={voz} />
         </> : <>
           <label className="clip" title="Adjuntar foto, video, PDF o Excel"><Icon n="clip" /><input type="file" accept={ACEPTA} multiple aria-label="Adjuntar archivos" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
-          <input ref={pregunta} id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} aria-label="Tu pregunta para Rito" placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
+          <input id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} aria-label="Tu pregunta para Rito" placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
         </>}
         {!voz.grabando && !q && !files.length && vozDisponible
           ? <button className="sendbtn" aria-label="Grabar nota de voz" disabled={busy} onClick={voz.grabar}><Icon n="mic" /></button>
@@ -1160,18 +1156,16 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
     </aside>
   )
 }
-// Botón flotante: solo la cara de Rito (el title le da nombre y tooltip). Al cerrar el chat desde adentro, el foco
-// vuelve al botón; si se cerró con Escape mientras el foco estaba en la página, se queda donde estaba.
+// Rito flotante: solo su cara (el title le da nombre y tooltip). Al cerrar el chat desde adentro, el foco vuelve al
+// botón; si se cerró con Escape mientras el foco estaba en la página, se queda donde estaba.
 function ChatFlotante({ rol }) {
   const [open, setOpen] = useState(false)
-  const fab = useRef(null)
-  const devolverFoco = useRef(false)
-  useEffect(() => {
-    if (!open && devolverFoco.current) { devolverFoco.current = false; fab.current?.focus() }
-  }, [open])
-  const cerrar = (volver) => { devolverFoco.current = Boolean(volver); setOpen(false) }
+  const boton = useRef(null)
+  const volver = useRef(false)
+  useEffect(() => { if (!open && volver.current) { volver.current = false; boton.current?.focus() } }, [open])
+  const cerrar = (devolverFoco) => { volver.current = Boolean(devolverFoco); setOpen(false) }
   return open ? <ChatObra rol={rol} flotante onClose={cerrar} />
-    : <button ref={fab} className="fab" title="Pregúntale a Rito" onClick={() => setOpen(true)}><img src={RITO_LOGO} alt="" /></button>
+    : <button ref={boton} className="fab-rito" title="Pregúntale a Rito" onClick={() => setOpen(true)}><img src={RITO_LOGO} alt="" /></button>
 }
 
 /* ============================================================ FICHA DEL PROYECTO */
