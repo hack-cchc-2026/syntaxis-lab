@@ -16,7 +16,7 @@ Rito es un maestro de obra con casco amarillo, bigote y chaleco reflectante. Es 
 | Lluvia | `rito-lluvia*.png` | Alerta de clima con tareas alternativas | Alerta de clima en el programa |
 | Foto | `rito-foto*.png` | Falta evidencia o la foto salió borrosa | — |
 
-**Regla del capataz (RF-ROL-07, RF-MOV-11):** en la app del capataz, Rito nunca celebra ni menciona el estado de pago ni montos. La lámina muestra "EDP aprobado" como ejemplo de la pose "celebra"; en la app esa pose se usa solo para avances (tarea cerrada, meta del turno).
+**Regla del capataz (RF-ROL-07, RF-MOV-11):** en la app del capataz, Rito nunca celebra ni menciona el estado de pago ni montos. La pose "celebra" se usa solo para avances (tarea cerrada, meta del turno), como muestra la lámina.
 
 En burbujas de chat usar la versión cara reducida a 128 px; la de cuerpo completo solo en pantallas grandes (bienvenida, estados vacíos).
 
