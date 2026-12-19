@@ -353,7 +353,7 @@ function ListaTareas({ tareas, onElegir }) {
 
 // App del capataz (APK): solo el chat con Rito y sus tareas del día, sin montos ni otras vistas
 function AppCapataz({ err, setErr }) {
-  const { s, act } = useApp()
+  const { s, act, run } = useApp()
   const [key, setKey] = useCapatazElegido(s)
   useAvisosCapataz(key, setKey)
   const [draft, setDraft] = useState('')
@@ -370,11 +370,23 @@ function AppCapataz({ err, setErr }) {
             {s.cuadrillas.flatMap((x) => x.turnos.map((t) => <option key={x.id + t.id} value={`${x.id}-${t.id}`}>{t.capataz} · {x.nombre} · {s.turnos[t.id].nombre.toLowerCase()}</option>))}
           </select>
         </label>
-        <EnVivo v={s.vivo} />
         <button className={'btn' + (verTareas ? ' primary' : '')} aria-expanded={verTareas} aria-controls="solo-tareas" onClick={() => setVerTareas(!verTareas)}>
           <Icon n="check" s={16} /> Tareas ({tareas.length})
         </button>
       </header>
+      {/* Escenario de la demo: se ve y se cambia también desde el teléfono, y viaja a la web si están conectados */}
+      {s.escenarios && (
+        <div className="solo-demo">
+          <label><span>Demo</span>
+            <select value={s.escenario} onChange={(e) => run(() => post('/api/escenario', { id: e.target.value }))}>
+              {Object.entries(s.escenarios).map(([id, x]) => <option key={id} value={id}>{x.nombre}</option>)}
+            </select>
+          </label>
+          <span className={'solo-con' + (s.vivo?.conectado ? ' on' : '')} role="status">
+            <span className="punto" aria-hidden="true" />{s.vivo?.conectado ? 'Sincronizada con la web' : 'Sin conexión con la web'}
+          </span>
+        </div>
+      )}
       {s.clima && <p className="solo-clima"><Icon n="rain" s={18} /><span><b>Hoy</b> {s.clima.hoy}. <b>Mañana</b> {s.clima.manana}.</span></p>}
       <AvisoVivo chat={`${c.id}-${tu.id}`} />
       <PedidosAbiertos chat={`${c.id}-${tu.id}`} onVer={setKey} />
