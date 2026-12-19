@@ -1,4 +1,5 @@
 // Agrega el permiso de cámara al proyecto Android generado, para que el capataz saque fotos desde el chat.
+// El micrófono (RECORD_AUDIO) lo declara el plugin de reconocimiento de voz y llega al fusionar los manifiestos.
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const archivo = new URL('./android/app/src/main/AndroidManifest.xml', import.meta.url)

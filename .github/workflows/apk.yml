@@ -29,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VITE_API_BASE: ${{ inputs.api_url || vars.RITO_API_URL || 'https://syntaxis-lab.vercel.app' }}
+      # La APK es solo Rito para el capataz: chat para marcar avances, sin las demás vistas
+      VITE_SOLO_CAPATAZ: '1'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

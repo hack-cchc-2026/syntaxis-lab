@@ -1,6 +1,7 @@
 // Versión "sin servidor" del backend para publicar como página: misma lógica que backend/app (engine, agents, main),
 // con estado en memoria del navegador. La IA usa la cuenta de Claude de quien abre la página (capacidad sample).
 import SEED from './seed.json'
+import { describirAdjuntos, prepararAdjuntos } from './adjuntos.js'
 import { FICHA, ORGANIGRAMA, SUPERVISORES, DISCIPLINA, warRoom, dotacion } from './obra.js'
 import { bmpEstandar, PBC, actividadesDesdePlan, stepsDesdeActividad, xerExport, xerParse, NUEVAS_REV_C, trisemanal, CONTRATO, addDays as addD } from './plan.js'
 import vigas from '../../../samples/vigas-eje-b-izadas.jpg'
@@ -181,6 +182,9 @@ function tareasHoy(steps, crew) {
   return stepsDeCuadrilla(steps, crew, 14).filter((s) => s.avance < 1 && (s.avance > 0 || lista(steps, s)))
     .slice(0, 8).map((s) => ({ id: s.id, etapa: s.etapa, iwp_nombre: iwpNombre(s), avance: s.avance, evidencia_exigida: s.evidencia_exigida, bajo_techo: bajoTecho(s) }))
 }
+// Pronóstico sintético de la faena (la demo no consulta un servicio de clima)
+const CLIMA = { hoy: 'nublado, rachas de viento de 25 km/h desde las 15:00', manana: 'lluvia de 8 mm durante la mañana' }
+
 function candidatasAlternativas(steps, crew, clima) {
   const ventana = stepsDeCuadrilla(steps, crew, 35).filter((s) => s.avance < 1 && lista(steps, s, bajoTecho(s) ? 0.5 : 1) && (!clima || bajoTecho(s)))
   const orden = ventana.map((s) => ({ step_id: s.id, nombre: s.nombre, bajo_techo: bajoTecho(s), valor_pendiente: Math.round((1 - s.avance) * valorStep(s)), hito_cobrable: PART[s.partida].pago === 'hito' }))
@@ -209,7 +213,10 @@ async function serverSample(input, opts) {
   const last = input[input.length - 1]
   const [system, user] = last.content.split('\n\n---\n\n')
   const images = await Promise.all((opts.images || []).map(blobB64))
-  const res = await ORIG(`${API}/api/llm`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ system, user, history: input.slice(0, -1), images, model: SET.model, effort: SET.effort }) })
+  const body = JSON.stringify({ system, user, history: input.slice(0, -1), images, documents: opts.documentos || [], model: SET.model, effort: SET.effort })
+  // La versión publicada en Vercel acepta hasta 4,5 MB por pedido
+  if (SET.sin_estado && body.length > 4.3e6) throw new Error('Los adjuntos pesan demasiado para mandarlos juntos (máximo cerca de 4 MB). Manda menos fotos o un PDF más liviano.')
+  const res = await ORIG(`${API}/api/llm`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
   if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.detail || `Error ${res.status}`) }
   const reader = res.body.getReader(), dec = new TextDecoder()
   let buf = '', done = null
@@ -240,7 +247,7 @@ function parseJson(text) {
 }
 
 // Llama a Claude con streaming. emit recibe {type:'delta', text} con el texto acumulado.
-async function ask(system, user, { schema, images, emit, history } = {}) {
+async function ask(system, user, { schema, images, documentos, emit, history } = {}) {
   const sample = await getSample()
   if (!sample) return null
   const t0 = performance.now()
@@ -250,6 +257,8 @@ async function ask(system, user, { schema, images, emit, history } = {}) {
   let acc = ''
   const opts = { model: SET.model, effort, modelTier: 'complex', cache: false, onText: (ev) => { const t = typeof ev === 'string' ? ev : ev?.text || ev?.delta || ''; acc = t.startsWith(acc) ? t : acc + t; emit?.({ type: 'delta', text: acc }) } }
   if (images?.length) opts.images = images
+  // Los PDF solo viajan por el puente (Vercel o backend local); la vista sin servidor no los acepta
+  if (documentos?.length && MODE.server) opts.documentos = documentos
   let r
   try { r = await sample(input, opts) } catch (e) {
     if (e?.code === 'not_granted') throw new Error('No diste permiso para usar Claude en esta página. Puedes seguir en modo simulado.')
@@ -275,7 +284,9 @@ const SCHEMA_EV = { type: 'object', properties: {
   respuesta: { type: 'string' }, razon: { type: 'string' } },
   required: ['resultado', 'step_id', 'avance_reportado', 'confianza', 'candidatos', 'es_documento_exigido', 'infringe_restriccion_turno', 'causa', 'imputable_mandante', 'alternativas', 'sugerencias', 'respuesta', 'razon'] }
 
-const SYS_EJ = `Eres Rito, el amigo de obra: el asistente de terreno de una obra de montaje industrial que conversa por chat con el capataz de una cuadrilla. Tu trabajo: convertir lo que manda (fotos y frases) en avance del plan, y ayudarle a que su turno rinda.
+const SYS_EJ = `Eres Rito, el amigo de obra: el asistente de terreno de una obra de montaje industrial que conversa por chat con el capataz de una cuadrilla. Tu trabajo: convertir lo que manda (fotos, videos, notas de voz, PDF, planillas y frases) en avance del plan, y ayudarle a que su turno rinda.
+Sobre los adjuntos: los cuadros de video son momentos de un mismo video; una nota de voz llega transcrita en el teléfono y puede traer errores de transcripción; un PDF puede ser el protocolo o certificado exigido (si calza, marca es_documento_exigido); una planilla llega como texto.
+Clima: avisa en una frase cuando el pronóstico afecte lo que reporta o lo que sigue (izajes con viento, trabajos a la intemperie si mañana llueve) y propone qué adelantar hoy.
 Clasifica el mensaje:
 - "marcada": la evidencia calza claramente con UNA tarea de su lista. Estima el avance acumulado (0 a 1). Felicita breve y dile qué sigue.
 - "ambigua": calza con 2 o 3 tareas; entrega candidatos y pregunta cuál es.
@@ -292,6 +303,11 @@ function ejecucionSimulada(texto, nimg, ctx, turno, alts) {
   const base = { step_id: '', avance_reportado: 0, confianza: 0, candidatos: [], es_documento_exigido: false, infringe_restriccion_turno: false, causa: '', imputable_mandante: false, alternativas: [], sugerencias: [], razon: 'Modo simulado: reglas por palabras clave.' }
   if (/no (estaba|esta) en el plan|no planific|adicional|nos pidieron|trabajo extra|tarea nueva/.test(t)) {
     return { ...base, resultado: 'no_planificado', respuesta: 'Anotado. Esto **no está en tu plan**, así que lo dejé como **tarea nueva propuesta** para oficina técnica: ellos le asignan la partida de la BMP y la aprueban. Mientras tanto, no la ejecutes sin la orden.', sugerencias: ['¿Qué hago mientras?', 'Te mando una foto del lugar'] }
+  }
+  if (texto.includes('?') && /clima|tiempo|pronost|llover|lluvia|viento/.test(t)) {
+    const bt = alts.filter((a) => a.bajo_techo).slice(0, 3)
+    return { ...base, resultado: 'consulta', respuesta: `Hoy viene **${CLIMA.hoy}** y mañana **${CLIMA.manana}**. Si te toca izar, hazlo antes de las 15:00. Para mañana deja lo que se puede hacer bajo techo${bt.length ? ':\n' + bt.map((a) => `- ${a.nombre}`).join('\n') : '.'}`,
+      sugerencias: ['¿Qué tareas me tocan hoy?'] }
   }
   if (/no pud|no avanz|lluvia|llov|no alcanz|sin material|falt(a|o) material|paramos|detuv/.test(t)) {
     const causa = /lluv|llov|viento|clima/.test(t) ? 'clima' : /material/.test(t) ? 'materiales' : /plano|informaci/.test(t) ? 'falta de información o plano' : /permiso|mandante/.test(t) ? 'permiso o mandante' : /equipo|grua|grúa/.test(t) ? 'equipos' : 'otra'
@@ -392,18 +408,22 @@ function contextoGestion() {
   return { kpis: k, cwps: Object.values(r.cwp).map((c) => ({ cwp: c.id, nombre: c.nombre, real: +c.fisico.toFixed(3), programado: +c.programado.toFixed(3) })), tareas_por_cuadrilla: tareas,
     turnos: D.CUADRILLAS.flatMap((c) => c.turnos.map((t) => ({ id: `${c.id}-${t.id}`, cuadrilla: c.nombre, turno: D.TURNOS[t.id].nombre, capataz: t.capataz }))),
     causas_no_cumplimiento_hoy: S.cnc.map(({ cuadrilla, turno, causa, alternativa }) => ({ cuadrilla, turno, causa, alternativa })),
-    restricciones_turno: D.RESTRICCIONES_TURNO, clima: 'Pronóstico sintético: lluvia de 8 mm mañana en faena', lecciones: D.LECCIONES }
-}
-
-async function resize(file) {
-  const bmp = await createImageBitmap(file)
-  const k = Math.min(1, 1568 / Math.max(bmp.width, bmp.height))
-  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
-  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85))
-  return { blob, url: c.toDataURL('image/jpeg', 0.6) }
+    restricciones_turno: D.RESTRICCIONES_TURNO, clima: `Pronóstico sintético: hoy ${CLIMA.hoy}; mañana ${CLIMA.manana}`, lecciones: D.LECCIONES }
 }
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
+// Nota de voz grabada en el chat: llega transcrita desde el teléfono (Claude no recibe audio)
+function notaDeVoz(fd) {
+  const texto = (fd.get('audio_texto') || '').trim(), segundos = Number(fd.get('audio_segundos')) || 0
+  if (!segundos && !texto) return null
+  return { texto, segundos, url: fd.get('audio_url') || '' }
+}
+function resumenAdjuntos(a) {
+  const n = (k, uno, varios) => (k ? `${k} ${k === 1 ? uno : varios}` : '')
+  const tipo = (t) => a.chips.filter((c) => c.tipo === t).length
+  const partes = [n(a.imagenes.filter((i) => i.origen === 'foto').length, 'foto', 'fotos'), n(tipo('video'), 'video', 'videos'), n(tipo('pdf'), 'PDF', 'PDF'),
+    n(tipo('planilla') + tipo('texto'), 'planilla', 'planillas'), n(a.audios.length, 'nota de voz', 'notas de voz')].filter(Boolean)
+  return partes.length > 1 ? `${partes.slice(0, -1).join(', ')} y ${partes.at(-1)}` : partes[0] || 'el mensaje'
+}
 
 // ---------------------------------------------------------------- rutas
 
@@ -464,7 +484,7 @@ const routes = {
     return {
       proyecto: D.PROYECTO, partidas: D.PARTIDAS, cuadrillas: D.CUADRILLAS, lecciones: D.LECCIONES, edp_anteriores: D.EDP_ANTERIORES, cumplimiento: D.CUMPLIMIENTO,
       rollup: rollup(S.steps), curva_s: curvaS(S.steps), kpis: kpis(S.steps), steps: S.steps, tareas_hoy,
-      chats: S.chats, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
+      chats: S.chats, clima: CLIMA, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
       produccion_turnos: produccion(), entregas: S.entregas, evidencias: S.evidencias.slice(-30),
       edp, analisis_edp: S.analisis_edp, resumen_manana: S.resumen_manana,
       bandeja_total: pend.length + S.cnc.filter((x) => !x.visto).length + (S.analisis_edp?.alertas.length || 0) + S.propuestas.filter((x) => x.estado === 'pendiente').length,
@@ -597,19 +617,26 @@ const routes = {
     if (!tur) throw new Error('Número no registrado en la nómina')
     const key = `${crew.id}-${turno}`, T = D.TURNOS[turno]
     emit({ type: 'step', text: `Identifiqué a ${tur.capataz}: ${crew.nombre}, ${T.nombre.toLowerCase()}` })
-    const imgs = await Promise.all(fd.getAll('fotos').slice(0, 4).map(resize))
+    const audio = notaDeVoz(fd)
+    const adj = await prepararAdjuntos([...fd.getAll('fotos'), ...fd.getAll('adjuntos')], { audios: audio ? [audio] : [] })
+    if (adj.chips.length || audio) emit({ type: 'step', text: `Abrí ${resumenAdjuntos(adj)}` })
+    const imgs = adj.imagenes.filter((i) => i.origen === 'foto')
+    const dicho = [texto, audio?.texto].filter(Boolean).join(' ')
     const chat = S.chats[key]
-    chat.push({ id: nid(), de: 'capataz', hora: now(), texto, imagenes: imgs.map((i) => i.url) })
+    chat.push({ id: nid(), de: 'capataz', hora: now(), texto, imagenes: imgs.map((i) => i.url), adjuntos: adj.chips, audio })
+    if (adj.avisos.length) chat.push({ id: nid(), de: 'agente', hora: now(), texto: adj.avisos.join('\n\n'), aviso: true })
     const ctx = stepsDeCuadrilla(S.steps, crew.id)
-    const alts = candidatasAlternativas(S.steps, crew.id, /lluv|llov|clima|viento/.test(norm(texto)))
+    const alts = candidatasAlternativas(S.steps, crew.id, /lluv|llov|clima|viento/.test(norm(dicho)))
     emit({ type: 'step', text: `Cargué ${ctx.length} tareas abiertas de su cuadrilla y ${alts.length} alternativas listas` })
     let out, meta = null
     if (SET.has) {
-      emit({ type: 'step', text: imgs.length ? `Claude está mirando ${imgs.length === 1 ? 'la foto' : `${imgs.length} fotos`} y comparándola con los criterios` : 'Claude está leyendo el mensaje' })
+      const nVer = adj.imagenes.length + adj.documentos.length
+      emit({ type: 'step', text: nVer ? `Rito está revisando ${nVer === 1 ? 'el adjunto' : `${nVer} adjuntos`} contra los criterios de aceptación` : 'Rito está leyendo el mensaje' })
       const hist = chat.slice(0, -1).slice(-6).filter((m) => m.texto).map((m) => `${m.de}: ${m.texto}`).join('\n')
       try {
         ;[out, meta] = await ask(SYS_EJ, `Cuadrilla: ${crew.nombre} (${crew.especialidad}). ${T.nombre} (${T.horario}), capataz ${tur.capataz}, ${tur.personas} personas. Hoy es ${D.HOY}.
 Restricciones por turno: ${D.RESTRICCIONES_TURNO.join(' ')}
+Clima en faena (pronóstico): hoy ${CLIMA.hoy}; mañana ${CLIMA.manana}.
 Entrega del turno anterior: ${S.entregas[key] || '(no hay)'}
 Tareas abiertas de la cuadrilla:
 ${JSON.stringify(fmtSteps(ctx))}
@@ -619,8 +646,8 @@ ${JSON.stringify(alts.map(({ valor_pendiente, hito_cobrable, ...a }, i) => ({ ..
 Conversación reciente de este turno:
 ${hist || '(sin mensajes)'}
 
-Mensaje nuevo del capataz: ${texto || '(solo fotos, sin texto)'}
-Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.blob), emit })
+Mensaje nuevo del capataz: ${texto || (audio ? '(mandó una nota de voz)' : '(solo adjuntos, sin texto)')}
+${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.imagenes.map((i) => i.blob), documentos: adj.documentos, emit })
       } catch (e) { chat.push({ id: nid(), de: 'agente', hora: now(), texto: 'No pude procesar tu mensaje ahora. Inténtalo de nuevo en un momento.', error: true }); throw e }
       const ids = new Set(ctx.map((s) => s.id)), altIds = new Set(alts.map((a) => a.step_id))
       out.candidatos = (out.candidatos || []).filter((c) => ids.has(c))
@@ -628,10 +655,10 @@ Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.
       if (out.step_id && !ids.has(out.step_id)) { out.step_id = ''; if (out.resultado === 'marcada') out.resultado = out.candidatos.length ? 'ambigua' : 'insuficiente' }
     } else {
       emit({ type: 'step', text: 'Modo simulado: aplicando reglas por palabras clave' }); await pausa(500)
-      out = ejecucionSimulada(texto, imgs.length, ctx, turno, alts)
+      out = ejecucionSimulada(dicho, adj.imagenes.length + adj.documentos.length, ctx, turno, alts)
     }
     emit({ type: 'step', text: 'Actualizando el avance de la obra' })
-    const ev = { id: nid(), cuadrilla: crew.id, turno, chat: key, fecha: D.HOY, hora: now(), infringe_turno: !!out.infringe_restriccion_turno, texto, imagenes: imgs.map((i) => i.url),
+    const ev = { id: nid(), cuadrilla: crew.id, turno, chat: key, fecha: D.HOY, hora: now(), infringe_turno: !!out.infringe_restriccion_turno, texto: dicho, imagenes: imgs.map((i) => i.url),
       resultado: out.resultado, step_id: out.step_id, avance: out.avance_reportado, confianza: out.confianza, doc: !!out.es_documento_exigido, razon: out.razon, estado: 'info' }
     const msg = { id: nid(), de: 'agente', hora: now(), texto: out.respuesta, meta, resultado: out.resultado, ev: ev.id, sugerencias: (out.sugerencias || []).slice(0, 3) }
     if (out.resultado === 'marcada' && out.step_id) decidir(ev, msg)
@@ -691,7 +718,7 @@ Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.
     const cnc = S.cnc.filter((x) => x.capataz === sale.capataz)
     let txt, meta = null
     if (SET.has) {
-      emit({ type: 'step', text: 'Claude está redactando la entrega' })
+      emit({ type: 'step', text: 'Rito está redactando la entrega' })
       ;[txt, meta] = await ask(`Eres el asistente de terreno. Al cambio de turno escribes la entrega para el capataz que entra: qué avanzó el turno que sale, qué quedó a medias o pendiente de evidencia o validación, causas de no avance, y qué le conviene hacer primero respetando las restricciones del turno. Máximo 5 líneas con viñetas cortas, saluda por su nombre. ${ESTILO}`,
         JSON.stringify({ cuadrilla: crew.nombre, sale: { ...sale, ...D.TURNOS[sale.id] }, entra: { ...entra, ...D.TURNOS[entra.id] }, reportes_del_turno: hechas, causas_no_avance: cnc, tareas_abiertas: abiertas, restricciones_turno: D.RESTRICCIONES_TURNO }), { emit })
     } else {
@@ -714,7 +741,7 @@ Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.
     const schema = { type: 'object', properties: { resumen: { type: 'string' }, alertas: { type: 'array', items: { type: 'object', properties: { partida: { type: 'string' }, severidad: { type: 'string', enum: ['alta', 'media', 'baja'] }, mensaje: { type: 'string' }, accion: { type: 'string' }, leccion: { type: 'string' } }, required: ['partida', 'severidad', 'mensaje', 'accion', 'leccion'] } }, carta_conductora: { type: 'string' } }, required: ['resumen', 'alertas', 'carta_conductora'] }
     let out, meta = null
     if (SET.has) {
-      emit({ type: 'step', text: 'Claude está revisando qué observaría el mandante' })
+      emit({ type: 'step', text: 'Rito está revisando qué observaría el mandante' })
       ;[out, meta] = await ask(`Eres el agente financiero de una constructora de montaje industrial. El sistema ya calculó el estado de pago (EDP) con código; tú lo revisas antes de que el administrador de contrato lo firme.
 - Detecta qué partidas probablemente observará el mandante, usando sus lecciones y los EDP anteriores. Cita la lección (id en leccion).
 - Señala respaldos y documentos de cumplimiento faltantes y qué hacer antes del corte para no perder plata. En partida usa el código de partida o el IWP del respaldo.
@@ -756,7 +783,7 @@ Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.
     const schema = { type: 'object', properties: { gerencia: { type: 'string' }, jefe_terreno: { type: 'string' }, capataces: { type: 'array', items: { type: 'object', properties: { cuadrilla: { type: 'string' }, mensaje: { type: 'string' } }, required: ['cuadrilla', 'mensaje'] } } }, required: ['gerencia', 'jefe_terreno', 'capataces'] }
     let out, meta = null
     if (SET.has) {
-      emit({ type: 'step', text: 'Claude está escribiendo un mensaje para cada nivel' })
+      emit({ type: 'step', text: 'Rito está escribiendo un mensaje para cada nivel' })
       ;[out, meta] = await ask(`Eres el agente de notificaciones de una obra. Cada mañana a las 7:30 mandas a cada nivel su resumen: gerencia (proyecto completo, impacto en pesos si el atraso se mantiene y una recomendación), jefe de terreno (avance por área y qué hacer hoy), y a cada capataz de cada turno (cuadrilla = id del turno, como "C1-D" o "C1-N") sus tareas y lo pendiente, respetando las restricciones por turno. A los capataces nunca les menciones montos, pesos ni el estado de pago: solo avance, tareas, evidencia y metas. Usa solo las cifras entregadas. Con lluvia en el pronóstico, propone adelantar tareas bajo techo. Cada mensaje cabe en un WhatsApp (máximo 4 líneas), puede usar **negritas**. ${ESTILO}`, JSON.stringify(ctx), { schema, emit })
     } else {
       await pausa(500)
@@ -771,6 +798,10 @@ Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.
   },
   'POST /api/gerencia': async (b, _, __, emit) => {
     const rol = b.rol === 'ot' ? 'oficina técnica' : 'gerencia'
+    const audio = b.audio?.segundos || b.audio?.texto ? b.audio : null
+    const adj = await prepararAdjuntos(b.adjuntos || [], { audios: audio ? [audio] : [] })
+    const pregunta = b.pregunta || audio?.texto || 'Revisa los adjuntos y dime qué ves.'
+    if (adj.chips.length || adj.imagenes.length || audio) emit({ type: 'step', text: `Abrí ${resumenAdjuntos(adj)}` })
     emit({ type: 'step', text: 'Consultando avance, EDP, war room, programa y lecciones' })
     const edp = calcularEdp(S.steps, S.revision, S.evidencias)
     const plan = planState(), wr = warroomState(edp, plan)
@@ -782,15 +813,15 @@ Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.
     if (SET.has) {
       const ctx = { ...contextoGestion(), ...extra, edp_actual: { totales: edp.totales, lineas: edp.lineas.map(({ codigo, descripcion, monto, periodo, unidad }) => ({ codigo, descripcion, monto, periodo, unidad })) }, edp_anteriores: D.EDP_ANTERIORES, proyecto: D.PROYECTO,
         nota_factoring: 'Ahorro estimado por sacar el EDP el día de corte en vez de 15 días después = neto × tasa mensual × 15/30.' }
-      const history = S.chat_gerencia.slice(-8).map((m) => ({ role: m.role, content: m.texto }))
-      emit({ type: 'step', text: 'Claude está pensando la respuesta' })
+      const history = S.chat_gerencia.slice(-8).map((m) => ({ role: m.role, content: m.texto || m.audio?.texto || '(mensaje con adjuntos)' }))
+      emit({ type: 'step', text: 'Rito está pensando la respuesta' })
       let shown = ''
       ;[txt, meta] = await ask(`Eres el agente de control de gestión de la oficina de proyecto y conversas con ${rol === 'gerencia' ? 'la gerencia: prioriza plazo, costo, caja y riesgos' : 'oficina técnica: prioriza lo que hay que validar, documentos, restricciones del programa y el EDP'}. Responde usando solo los datos entregados y di de dónde sale cada cifra. Formato: Markdown breve (una frase de conclusión en negrita, luego viñetas o una tabla pequeña si ayuda). Sé proactivo: termina con una recomendación concreta. Al final agrega una línea que empiece con "SIGUIENTES:" y 3 preguntas de seguimiento separadas por " | ". ${ESTILO}\n\nDatos del proyecto:\n${JSON.stringify(ctx)}`,
-        b.pregunta, { history, emit: (ev) => { shown = ev.text.split('SIGUIENTES:')[0]; emit({ type: 'delta', text: shown }) } })
+        [pregunta, describirAdjuntos(adj)].filter(Boolean).join('\n\n'), { history, images: adj.imagenes.map((i) => i.blob), documentos: adj.documentos, emit: (ev) => { shown = ev.text.split('SIGUIENTES:')[0]; emit({ type: 'delta', text: shown }) } })
       const [cuerpo, sig] = txt.split('SIGUIENTES:')
       txt = cuerpo.trim(); sugerencias = (sig || '').split('|').map((x) => x.trim()).filter(Boolean).slice(0, 3)
     } else {
-      const k = kpis(S.steps), q = norm(b.pregunta), T = (n) => wr.tiles.find((t) => t.nombre === n)
+      const k = kpis(S.steps), q = norm(pregunta), T = (n) => wr.tiles.find((t) => t.nombre === n)
       const li = (n) => { const t = T(n); return `- ${t.nombre}: **${t.valor}** (${t.detalle})` }
       let cuerpo
       if (/segur|accident|frecuen|graved/.test(q)) cuerpo = `**La seguridad está bajo control, pero hay que cuidar el turno noche.**\n\n${['Días sin accidentes CTP', 'Índice de frecuencia', 'Índice de gravedad'].map(li).join('\n')}\n\nRecomendación: reforzar charla de izaje antes del cambio de turno.`
@@ -799,11 +830,14 @@ Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.
       else if (/restric|trisemanal|ppc|program|p6/.test(q)) cuerpo = `**El programa tiene restricciones que liberar esta semana.**\n\n${['PPC semanal', 'Restricciones en 3 semanas', 'RFI abiertos'].map(li).join('\n')}\n\nRecomendación: revisar el trisemanal en Planificación y cerrar las de material y permisos.`
       else if (/document|protocol|valid|bandeja|retenc/.test(q)) cuerpo = `**Lo que retiene plata hoy son documentos.**\n\n${['Protocolos pendientes', 'Documentos del EDP', 'No conformidades abiertas'].map(li).join('\n')}\n\nRecomendación: pedir hoy los protocolos a las cuadrillas desde la bandeja.`
       else cuerpo = `**Vamos ${k.dias_desfase_hoy} días detrás y el EDP N° 3 sale el día de corte.**\n\n${['Avance físico', 'SPI', 'CPI', 'EDP del mes'].map(li).join('\n')}\n- Ahorro en factoring si sale el día de corte: **$${Math.round(edp.totales.neto * D.PROYECTO.factoring_mensual * 0.5).toLocaleString('es-CL')}**`
-      const full = `${cuerpo}\n\nModo simulado: respuesta con reglas fijas. Con Claude activo, la respuesta usa todos los datos del proyecto.`
+      const recibi = adj.chips.length || adj.imagenes.length || audio ? ` Recibí ${resumenAdjuntos(adj)}, pero en modo simulado no los analizo.` : ''
+      const full = `${cuerpo}\n\nModo simulado: respuesta con reglas fijas.${recibi} Con Claude activo, la respuesta usa todos los datos del proyecto.`
       for (let i = 20; i < full.length; i += 20) { emit({ type: 'delta', text: full.slice(0, i) }); await pausa(25) }
       txt = full; sugerencias = rol === 'gerencia' ? ['¿Cómo vamos en costo?', '¿Cómo está la seguridad?', '¿Qué restricciones tiene el programa?'] : ['¿Qué documentos retienen el EDP?', '¿Qué restricciones tiene el programa?', '¿Cuánta gente tenemos hoy?']
     }
-    S.chat_gerencia.push({ role: 'user', texto: b.pregunta, rol: b.rol }, { role: 'assistant', texto: txt, meta, sugerencias, rol: b.rol }); return { ok: true }
+    if (adj.avisos.length) txt = `_${adj.avisos.join(' ')}_\n\n${txt}`
+    const fotos = adj.imagenes.filter((i) => i.origen === 'foto').map((i) => i.url)
+    S.chat_gerencia.push({ role: 'user', texto: b.pregunta || '', rol: b.rol, adjuntos: adj.chips, imagenes: fotos, audio }, { role: 'assistant', texto: txt, meta, sugerencias, rol: b.rol }); return { ok: true }
   },
 }
 

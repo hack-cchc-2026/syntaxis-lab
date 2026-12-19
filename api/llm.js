@@ -6,7 +6,8 @@ import { CON_FALLBACK, cors, elegir, json, preflight } from './_comun.js'
 
 export const config = { maxDuration: 300 }
 
-const MAX_FOTOS = 4
+const MAX_FOTOS = 8 // 4 fotos y 4 cuadros de un video
+const MAX_DOCS = 2 // PDF por mensaje
 const CADA_MS = 60 // cada cuánto se manda el texto acumulado al navegador
 
 export function OPTIONS(request) {
@@ -23,14 +24,13 @@ export async function POST(request) {
   } catch {
     return json({ detail: 'El cuerpo debe ser JSON.' }, 400, h)
   }
-  const { system, user, history = [], images = [] } = body
+  const { system, user, history = [], images = [], documents = [] } = body
   if (typeof system !== 'string' || typeof user !== 'string') return json({ detail: 'Faltan system o user.' }, 400, h)
   const { model, effort } = elegir(body)
-  const fotos = (Array.isArray(images) ? images : []).filter((b) => typeof b === 'string').slice(0, MAX_FOTOS)
-  const content = fotos.length
-    ? [...fotos.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })), { type: 'text', text: user }]
-    : user
-  const previos = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
+  const content = bloques(user, images, documents)
+  const previos = (Array.isArray(history) ? history : []).filter(
+    (m) => m && (m.role === 'user' || m.role === 'assistant'),
+  )
   const params = {
     model,
     max_tokens: Math.min(Number(body.max_tokens) || 16000, 64000),
@@ -100,4 +100,21 @@ export function mensajeError(e, model) {
   if (e instanceof Anthropic.APIConnectionError) return 'No hay conexión con la API de Anthropic.'
   if (e instanceof Anthropic.APIError) return `Error de la API de Anthropic: ${e.message}`
   return e?.message || 'Error al consultar a Claude.'
+}
+
+// Contenido del mensaje: PDF primero, luego fotos (JPEG en base64) y al final el texto
+export function bloques(user, images = [], documents = []) {
+  const docs = (Array.isArray(documents) ? documents : [])
+    .filter((d) => d && typeof d.data === 'string' && d.data)
+    .slice(0, MAX_DOCS)
+    .map((d) => ({
+      type: 'document',
+      source: { type: 'base64', media_type: 'application/pdf', data: d.data },
+      ...(typeof d.nombre === 'string' && d.nombre ? { title: d.nombre.slice(0, 200) } : {}),
+    }))
+  const fotos = (Array.isArray(images) ? images : [])
+    .filter((b) => typeof b === 'string' && b)
+    .slice(0, MAX_FOTOS)
+    .map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }))
+  return docs.length || fotos.length ? [...docs, ...fotos, { type: 'text', text: user }] : user
 }

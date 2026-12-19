@@ -17,3 +17,9 @@
 ## 4. Puente a Claude
 
 - [x] 4.1 Pruebas del puente: `/api/settings` nunca devuelve la clave, esfuerzo inválido da 400, `/api/llm` sin clave da 400 y el servidor no expone archivos fuera de la app; verificar con `pytest` en `backend/`
+
+## 5. Adjuntos, voz y app del capataz
+
+- [x] 5.1 Adjuntar fotos, videos, PDF y planillas (.xlsx, .csv) en el chat del capataz y en "Pregúntale a la obra" (RF-MOV-03, RF-AGT-02): el video viaja como cuadros, el PDF como documento y la planilla como texto; verificar con `npm test` en `frontend/` y en la raíz
+- [x] 5.2 Notas de voz transcritas en el teléfono (Web Speech API en el navegador, reconocedor del sistema en Android) (RF-MOV-03, RF-AGT-02); verificar grabando una nota en la vista Capataz
+- [x] 5.3 La APK muestra solo el chat de Rito y las tareas del día del capataz (RF-ROL-07, RF-MOV-11); verificar en la web con `?capataz`
