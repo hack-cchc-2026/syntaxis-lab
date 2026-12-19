@@ -29,6 +29,41 @@ openspec archive add-auth-roles       # al terminar un change
 
 Para cambiar colores, tipografía o tamaños: edita `design/tokens.json` y corre `node scripts/tokens.mjs`.
 
+### Ramas (gitflow)
+
+- `main`: lo que se presenta. Solo recibe merges desde `release/*` o `hotfix/*`.
+- `develop`: integración. Todo entra por PR con CI en verde.
+- `feature/<tema>`: una rama por tarea o grupo de tareas de un change, creada desde `develop` (por ejemplo `feature/base-monorepo`, `feature/edp-motor`).
+- `release/<versión>` antes de la demo y `hotfix/<tema>` para arreglos urgentes sobre `main`.
+- Los PR se integran con merge commit (sin squash) para poder revertir un PR completo con `git revert -m 1 <merge>`.
+
+## Desarrollo local
+
+Requisitos: Node 22 con pnpm 10, Python 3.12 con [uv](https://docs.astral.sh/uv/), Docker (para Supabase local).
+
+```bash
+pnpm install                        # web, app y shared
+npx supabase start                  # Postgres, Auth y Storage locales (Docker)
+cp backend/.env.example backend/.env
+cd backend && uv sync && uv run alembic upgrade head
+uv run uvicorn app.main:app --reload    # API en http://127.0.0.1:8000/docs
+pnpm dev:web                        # web en http://localhost:5173
+pnpm dev:mobile                     # app con Expo Go (ver mobile/.env.example)
+```
+
+O el backend en Docker, con Supabase ya levantado: `docker compose up --build`.
+
+| Estructura | Contenido |
+|---|---|
+| `backend/` | FastAPI, SQLAlchemy y Alembic (`alembic/versions`) |
+| `web/` | React + Vite + TypeScript + Tailwind v4 |
+| `mobile/` | Expo SDK 58 (Android) + NativeWind |
+| `shared/` | Roles, módulos, acciones y formatos chilenos compartidos |
+| `design/` | Tokens de diseño y temas generados (`design/build/`) |
+| `supabase/` | Configuración de Supabase local |
+
+Chequeos (los mismos del CI): `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build:web` y, en `backend/`, `uv run ruff check .` y `uv run pytest`. Las pruebas de migraciones usan una base aparte en `TEST_DATABASE_URL`.
+
 Cada pantalla pasa por el subagente `revisor-ui-ux` (`.claude/agents/revisor-ui-ux.md`) antes de cerrarse.
 
 Para crear los issues en GitHub (todavía no; cuando el equipo lo decida, requiere `gh auth login`):
