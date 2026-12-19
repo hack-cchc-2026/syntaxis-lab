@@ -30,7 +30,28 @@ export function publico(body = {}) {
     sin_estado: true,
     modelos: MODELOS,
     esfuerzos: ESFUERZOS,
+    vivo: vivo(),
   }
+}
+
+// Avances en vivo entre dispositivos (Supabase Realtime). Solo se entrega una clave pública: la publishable
+// (sb_publishable_...) o la anon heredada. Si alguien carga por error la secret, no sale del servidor.
+export function clavePublica(k) {
+  if (typeof k !== 'string' || !k) return false
+  if (k.startsWith('sb_publishable_')) return true
+  try {
+    const carga = JSON.parse(Buffer.from(k.split('.')[1] || '', 'base64url').toString('utf8'))
+    return carga.role === 'anon'
+  } catch {
+    return false
+  }
+}
+
+export function vivo() {
+  const url = process.env.SUPABASE_URL,
+    key = process.env.SUPABASE_PUBLISHABLE_KEY
+  if (!url || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url) || !clavePublica(key)) return null
+  return { url, key }
 }
 
 // La app Android (Capacitor) carga la web desde https://localhost y llama a estas funciones desde otro origen
@@ -38,7 +59,10 @@ const ORIGENES = new Set([
   'https://localhost',
   'capacitor://localhost',
   'http://localhost',
-  ...(process.env.RITO_ORIGENES || '').split(',').map((o) => o.trim()).filter(Boolean),
+  ...(process.env.RITO_ORIGENES || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
 ])
 
 export function cors(request) {

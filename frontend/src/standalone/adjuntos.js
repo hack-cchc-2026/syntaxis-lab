@@ -32,7 +32,15 @@ function lienzoAJpeg(src, ancho, alto, lado, calidad) {
   c.width = Math.round(ancho * k)
   c.height = Math.round(alto * k)
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height)
-  return new Promise((r) => c.toBlob((blob) => r({ blob, url: c.toDataURL('image/jpeg', 0.6) }), 'image/jpeg', calidad))
+  // Miniatura para el chat y para sincronizar en vivo; a Claude va el JPEG grande
+  const m = Math.min(1, 560 / Math.max(c.width, c.height))
+  const mini = document.createElement('canvas')
+  mini.width = Math.round(c.width * m)
+  mini.height = Math.round(c.height * m)
+  mini.getContext('2d').drawImage(c, 0, 0, mini.width, mini.height)
+  return new Promise((r) =>
+    c.toBlob((blob) => r({ blob, url: mini.toDataURL('image/jpeg', 0.6) }), 'image/jpeg', calidad),
+  )
 }
 
 // Fotos a 1568 px de lado mayor (lo que Claude aprovecha) en JPEG

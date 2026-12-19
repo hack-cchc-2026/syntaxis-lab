@@ -2,6 +2,7 @@
 // con estado en memoria del navegador. La IA usa la cuenta de Claude de quien abre la página (capacidad sample).
 import SEED from './seed.json'
 import { describirAdjuntos, prepararAdjuntos } from './adjuntos.js'
+import { aplicarParche, crearCanales, desempacar, empacar, instantanea, parche, pesoDe } from './vivo.js'
 import { FICHA, ORGANIGRAMA, SUPERVISORES, DISCIPLINA, warRoom, dotacion } from './obra.js'
 import { bmpEstandar, PBC, actividadesDesdePlan, stepsDesdeActividad, xerExport, xerParse, NUEVAS_REV_C, trisemanal, CONTRATO, addDays as addD } from './plan.js'
 import vigas from '../../../samples/vigas-eje-b-izadas.jpg'
@@ -111,7 +112,7 @@ function kpis(steps) {
   const spiT = Math.max(diffDays(es, D.INICIO), 1) / Math.max(diffDays(D.HOY, D.INICIO), 1)
   const proy = addDays(D.INICIO, Math.round(dur / spiT))
   const atraso = Math.max(diffDays(proy, ctr), 0)
-  const edp = calcularEdp(steps, {}, [])
+  const edp = calcularEdp(steps, {}, [], S.cumplimiento)
   return {
     avance_real: ev / total, avance_programado: pv / total, spi: pv ? ev / pv : 1, spi_t: spiT,
     dias_desfase_hoy: diffDays(D.HOY, es), termino_proyectado: proy, termino_contractual: ctr, dias_atraso: atraso,
@@ -121,7 +122,7 @@ function kpis(steps) {
   }
 }
 
-function calcularEdp(steps, revision, evidencias) {
+function calcularEdp(steps, revision, evidencias, cumplimiento = D.CUMPLIMIENTO) {
   const P = D.PROYECTO
   const lineas = D.PARTIDAS.map((p) => {
     const acum = cantidadGanada(steps, p.codigo, null)
@@ -147,7 +148,7 @@ function calcularEdp(steps, revision, evidencias) {
   })
   const bruto = lineas.reduce((a, l) => a + l.monto, 0)
   const aprobable = lineas.filter((l) => !['rechazada', 'respaldo'].includes(l.revision.estado)).reduce((a, l) => a + l.monto, 0)
-  const docsFalta = D.CUMPLIMIENTO.filter((d) => d.estado === 'falta')
+  const docsFalta = cumplimiento.filter((d) => d.estado === 'falta')
   const reajuste = bruto * (P.uf_corte / P.uf_base - 1)
   const retencion = bruto * P.retencion_pct, anticipo = bruto * P.anticipo_pct
   const retC = docsFalta.length * D.RETENCION_POR_DOCUMENTO
@@ -341,8 +342,11 @@ function ejecucionSimulada(texto, nimg, ctx, turno, alts) {
 }
 
 // ---------------------------------------------------------------- estado
-let _id = 1
-const nid = () => _id++
+// Los ids de la semilla son iguales en todos los dispositivos; los nuevos llevan un prefijo por dispositivo
+// para que no choquen al sincronizar en vivo.
+let _id = 1, PREFIJO = ''
+const nid = () => (PREFIJO ? `${PREFIJO}${_id++}` : _id++)
+const mismo = (a, b) => String(a) === String(b)
 const clone = (x) => JSON.parse(JSON.stringify(x))
 function nuevo() {
   const chats = {}
@@ -356,7 +360,7 @@ function nuevo() {
   for (const k of Object.keys(IWP)) if (IWP[k].nuevo) delete IWP[k]
   const evidencias = reportesPrevios(chats)
   return { steps: clone(D.steps), chats, evidencias, revision: {}, analisis_edp: null, resumen_manana: null, chat_gerencia: [], bitacora: [], entregas: {}, cnc: [],
-    propuestas: [], importacion: null, revision_plan: null, rev_pbc: 'B' }
+    propuestas: [], importacion: null, revision_plan: null, rev_pbc: 'B', cumplimiento: clone(D.CUMPLIMIENTO), pedidos: [], documentos: [], iwp_nuevos: {} }
 }
 // Reportes de días anteriores (con foto) para que la demo parta con historia: quedan en el chat del capataz,
 // como respaldo fotográfico del EDP y, si estaban dudosos, en la bandeja de oficina técnica.
@@ -378,13 +382,99 @@ function reportesPrevios(chats) {
   for (const [k, ms] of Object.entries(pasados)) chats[k].unshift(...ms)
   return evs
 }
-let S = nuevo()
+function sembrar() {
+  PREFIJO = ''
+  _id = 1
+  const s = nuevo()
+  PREFIJO = `${Math.random().toString(36).slice(2, 6)}-`
+  return s
+}
+let S = sembrar()
+const SEMILLA = instantanea(S)
 const step = (id) => { const s = S.steps.find((x) => x.id === id); if (!s) throw new Error('Tarea no existe'); return s }
 const log = (agente, texto, meta) => { S.bitacora.unshift({ hora: now(), agente, texto, meta }); S.bitacora.length = Math.min(S.bitacora.length, 40) }
 function aplicar(st, av, doc) {
   st.avance = Math.round(Math.max(Math.min(av, 1), st.avance) * 1000) / 1000
   st.historial = st.historial.filter((h) => h[0] !== D.HOY).concat([[D.HOY, st.avance]])
   if (doc && !st.docs.includes(st.evidencia_exigida)) st.docs.push(st.evidencia_exigida)
+  if (doc) for (const p of S.pedidos) if (p.step_id === st.id && p.estado === 'pedido') Object.assign(p, { estado: 'recibido', recibido: now() })
+}
+
+// ---------------------------------------------------------------- validación del EDP (la corre el código, no el modelo)
+function validarEdp(edp) {
+  const P = D.PROYECTO, t = edp.totales
+  const igual = (a, b) => Math.abs(a - b) <= 1
+  const $ = (x) => `$${Math.round(x).toLocaleString('es-CL')}`
+  const n = (x) => (Math.round(x * 100) / 100).toLocaleString('es-CL')
+  const pend = S.evidencias.filter((e) => e.estado === 'pendiente' && e.step_id)
+  const pedidoDe = (id) => S.pedidos.find((p) => p.step_id === id)
+  const lineas = edp.lineas.filter((l) => l.monto > 0 || l.faltantes.length || l.respaldos.length).map((l) => {
+    const p = PART[l.codigo], checks = []
+    const c = (id, nombre, estado, detalle) => checks.push({ id, nombre, estado, detalle })
+    const pxq = Math.round(l.periodo * l.precio)
+    c('pxq', 'Precio por cantidad', igual(pxq, l.monto) ? 'ok' : 'bloq', `${n(l.periodo)} ${l.unidad} × ${$(l.precio)} = ${$(pxq)}`)
+    if (p.pago === 'hito') {
+      const hitos = Object.values(IWP).filter((i) => i.partida === l.codigo)
+      const listos = hitos.filter((i) => S.steps.filter((s) => s.iwp === i.id).every((s) => s.avance >= 1)).length
+      c('tareas', 'Pago por hito', 'ok', `Se paga solo con el hito completo: ${listos} de ${hitos.length} cerrados`)
+    } else {
+      const porTareas = l.respaldos.reduce((a, x) => a + x.delta * valorStep(step(x.step)), 0)
+      c('tareas', 'Cuadra con el avance de las tareas', igual(porTareas, l.monto) ? 'ok' : 'obs', `Suma por tarea (avance × valor): ${$(porTareas)}`)
+    }
+    c('acumulado', 'Acumulado dentro de lo contratado', l.acumulado <= l.contratado + 1e-9 ? 'ok' : 'bloq',
+      `${n(l.acumulado)} de ${n(l.contratado)} ${l.unidad} (${Math.round(l.pct_acumulado * 100)}%)${l.acumulado > l.contratado ? ': requiere aumento de obra' : ''}`)
+    const sinFoto = l.respaldos.filter((x) => !x.fotos)
+    c('respaldo', 'Avance con evidencia validada', sinFoto.length ? 'obs' : 'ok', sinFoto.length ? `${sinFoto.length} tareas sin foto validada` : `${l.respaldos.length} tareas con foto o registro`)
+    c('documentos', 'Documentos que exige la BMP', l.faltantes.length ? 'bloq' : 'ok', l.faltantes.length ? `Faltan ${l.faltantes.length}: ${[...new Set(l.faltantes.map((f) => f.documento))].join(', ')}` : 'Completos')
+    const pl = pend.filter((e) => step(e.step_id).partida === l.codigo)
+    if (pl.length) c('pendientes', 'Avances por validar', 'obs', pl.length === 1 ? '1 reporte espera a oficina técnica y aún no entra al EDP' : `${pl.length} reportes esperan a oficina técnica y aún no entran al EDP`)
+    const rv = l.revision.estado
+    if (rv !== 'pendiente') c('mandante', 'Revisión del mandante', rv === 'aprobada' ? 'ok' : rv === 'rechazada' ? 'bloq' : 'obs', `${rv}${l.revision.comentario ? `: ${l.revision.comentario}` : ''}`)
+    const estado = checks.some((x) => x.estado === 'bloq') ? 'bloqueada' : checks.some((x) => x.estado === 'obs') ? 'observada' : 'lista'
+    const documentos = l.faltantes.map((f) => ({ ...f, pedido: pedidoDe(f.step) || null }))
+    return { codigo: l.codigo, descripcion: l.descripcion, monto: l.monto, estado, checks, documentos }
+  })
+  const controles = []
+  const g = (id, nombre, estado, detalle) => controles.push({ id, nombre, estado, detalle })
+  const suma = edp.lineas.reduce((a, l) => a + l.monto, 0)
+  g('bruto', 'Bruto = suma de las partidas', igual(suma, t.bruto) ? 'ok' : 'bloq', `${edp.lineas.filter((l) => l.monto > 0).length} partidas suman ${$(suma)}`)
+  const reaj = t.bruto * (P.uf_corte / P.uf_base - 1)
+  g('reajuste', 'Reajuste por UF', igual(reaj, t.reajuste) ? 'ok' : 'bloq', `UF del corte ${n(P.uf_corte)} contra UF base ${n(P.uf_base)}: ${$(t.reajuste)}`)
+  g('retenciones', 'Retención y anticipo del contrato', igual(t.retencion, t.bruto * P.retencion_pct) && igual(t.anticipo, t.bruto * P.anticipo_pct) ? 'ok' : 'bloq',
+    `${Math.round(P.retencion_pct * 100)}% de retención (${$(t.retencion)}) y ${Math.round(P.anticipo_pct * 100)}% de devolución de anticipo (${$(t.anticipo)})`)
+  const neto = t.bruto + t.reajuste - t.retencion - t.anticipo - t.retencion_cumplimiento
+  g('neto', 'Neto a facturar', igual(neto, t.neto) ? 'ok' : 'bloq', `${$(t.bruto)} + ${$(t.reajuste)} − ${$(t.retencion + t.anticipo)} − ${$(t.retencion_cumplimiento)} = ${$(neto)}`)
+  const cf = S.cumplimiento.filter((d) => d.estado === 'falta')
+  g('cumplimiento', 'Documentos del mandante', cf.length ? 'obs' : 'ok', cf.length ? `Faltan ${cf.length}: el contrato retiene ${$(t.retencion_cumplimiento)}` : 'Completos, sin retención')
+  const fuera = pend.filter((e) => e.infringe_turno)
+  g('turnos', 'Reglas de turno', fuera.length ? 'obs' : 'ok', fuera.length ? `${fuera.length} reportes fuera del turno permitido, para revisión` : 'Ningún avance infringe las restricciones de turno')
+  const auto = S.evidencias.filter((e) => e.estado === 'validada' && e.fecha === D.HOY).length
+  g('umbral', 'Validación automática acotada', 'ok', `Rito valida solo con confianza ≥ ${Math.round(UMBRAL_CONFIANZA * 100)}% y bajo ${$(UMBRAL_MONTO)}; hoy validó ${auto}, el resto va a oficina técnica`)
+  const suma2 = (e) => lineas.filter((l) => l.estado === e).reduce((a, l) => a + l.monto, 0)
+  const faltan = lineas.flatMap((l) => l.documentos)
+  return {
+    resumen: { listas: lineas.filter((l) => l.estado === 'lista').length, observadas: lineas.filter((l) => l.estado === 'observada').length, bloqueadas: lineas.filter((l) => l.estado === 'bloqueada').length,
+      monto_listo: suma2('lista'), monto_observado: suma2('observada'), monto_bloqueado: suma2('bloqueada'), retenido_documentos: t.retencion_cumplimiento,
+      documentos_faltantes: faltan.length, documentos_pedidos: faltan.filter((d) => d.pedido).length },
+    controles, lineas, cumplimiento: S.cumplimiento, documentos: S.documentos,
+  }
+}
+function pedirDocumentos(faltantes) {
+  const porChat = {}
+  for (const f of faltantes) {
+    if (S.pedidos.some((p) => p.step_id === f.step && p.estado === 'pedido')) continue
+    S.pedidos = S.pedidos.filter((p) => p.step_id !== f.step)
+    S.pedidos.push({ id: nid(), step_id: f.step, documento: f.documento, cuadrilla: f.cuadrilla, estado: 'pedido', hora: now() })
+    ;(porChat[`${f.cuadrilla}-D`] ||= []).push(f)
+  }
+  for (const [k, fs] of Object.entries(porChat)) {
+    if (!S.chats[k]) continue
+    const lista = fs.map((f) => `- ${f.documento.toLowerCase()} de **${f.nombre}**`).join('\n')
+    S.chats[k].push({ id: nid(), de: 'agente', tipo: 'pedido', hora: now(), pose: 'foto', texto: fs.length === 1
+      ? `Hola, una ayuda: para cerrar **${fs[0].nombre}** falta el ${fs[0].documento.toLowerCase()}. ¿Me mandas una foto o el PDF del documento firmado?`
+      : `Hola, oficina técnica necesita estos documentos para cerrar tus tareas:\n${lista}\nMándame una foto o el PDF de cada uno y yo los anoto.`, sugerencias: ['Te lo mando hoy', 'No lo tengo, ¿quién lo firma?'] })
+  }
+  return Object.values(porChat).flat().length
 }
 function decidir(ev, msg) {
   const st = step(ev.step_id)
@@ -471,7 +561,7 @@ function organigrama() {
 }
 function warroomState(edp, plan) {
   const valorGanado = S.steps.reduce((a, st) => a + valorStep(st) * st.avance, 0)
-  return warRoom({ dotTotal: dotacion(D.CUADRILLAS).total, kpis: kpis(S.steps), edp, presupuesto: PRESUPUESTO, steps: S.steps, plan, propuestas: S.propuestas, cumplimiento: D.CUMPLIMIENTO,
+  return warRoom({ dotTotal: dotacion(D.CUADRILLAS).total, kpis: kpis(S.steps), edp, presupuesto: PRESUPUESTO, steps: S.steps, plan, propuestas: S.propuestas, cumplimiento: S.cumplimiento,
     proyecto: { ...D.PROYECTO, facturado_previo: Math.max(valorGanado - edp.totales.bruto, 0) } })
 }
 
@@ -480,11 +570,12 @@ const routes = {
   'GET /api/state': () => {
     const pend = S.evidencias.filter((e) => e.estado === 'pendiente')
     const tareas_hoy = Object.fromEntries(D.CUADRILLAS.map((c) => [c.id, tareasHoy(S.steps, c.id)]))
-    const edp = calcularEdp(S.steps, S.revision, S.evidencias)
+    const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
     return {
-      proyecto: D.PROYECTO, partidas: D.PARTIDAS, cuadrillas: D.CUADRILLAS, lecciones: D.LECCIONES, edp_anteriores: D.EDP_ANTERIORES, cumplimiento: D.CUMPLIMIENTO,
+      validacion: validarEdp(edp), pedidos: S.pedidos, documentos: S.documentos,
+      proyecto: D.PROYECTO, partidas: D.PARTIDAS, cuadrillas: D.CUADRILLAS, lecciones: D.LECCIONES, edp_anteriores: D.EDP_ANTERIORES, cumplimiento: S.cumplimiento,
       rollup: rollup(S.steps), curva_s: curvaS(S.steps), kpis: kpis(S.steps), steps: S.steps, tareas_hoy,
-      chats: S.chats, clima: CLIMA, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
+      chats: S.chats, clima: CLIMA, vivo: VIVO && { conectado: VIVO.estado.conectado, via: VIVO.estado.via }, pendientes: pend, cnc: S.cnc, turnos: D.TURNOS, restricciones_turno: D.RESTRICCIONES_TURNO,
       produccion_turnos: produccion(), entregas: S.entregas, evidencias: S.evidencias.slice(-30),
       edp, analisis_edp: S.analisis_edp, resumen_manana: S.resumen_manana,
       bandeja_total: pend.length + S.cnc.filter((x) => !x.visto).length + (S.analisis_edp?.alertas.length || 0) + S.propuestas.filter((x) => x.estado === 'pendiente').length,
@@ -549,7 +640,7 @@ const routes = {
     S.propuestas.unshift(p); return p
   },
   'POST /api/plan/propuesta/:id': (b, _, id) => {
-    const p = S.propuestas.find((x) => x.id === +id); if (!p) throw new Error('No existe')
+    const p = S.propuestas.find((x) => mismo(x.id, id)); if (!p) throw new Error('No existe')
     if (b.accion === 'rechazar') { p.estado = 'rechazada'; p.motivo_rechazo = b.motivo || ''; return { ok: true } }
     const extra = b.extra || {}; Object.assign(p, extra)
     const r = crearIwp(p, `Creada en el sistema (${p.origen})`, true)
@@ -609,7 +700,7 @@ const routes = {
     if (b.model) SET.model = b.model; if (b.effort) SET.effort = b.effort; return { ok: true, has_key: !!SET.has }
   },
   'POST /api/settings/test': async () => { const r = await ask('Responde solo: ok', 'ping'); if (!r) throw new Error('Esta vista no puede usar Claude.'); return { ok: true, meta: r[1] } },
-  'POST /api/reset': () => { S = nuevo(); return { ok: true } },
+  'POST /api/reset': () => { S = sembrar(); return { ok: true } },
 
   'POST /api/evidencia': async (_, fd, __, emit) => {
     const crew = D.CUADRILLAS.find((c) => c.id === fd.get('cuadrilla')), turno = fd.get('turno') || 'D', texto = fd.get('texto') || ''
@@ -682,7 +773,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     return { ok: true }
   },
   'POST /api/evidencia/elegir': (b) => {
-    const ev = S.evidencias.find((e) => e.id === b.ev); const st = step(b.step_id); const chat = S.chats[ev.chat]
+    const ev = S.evidencias.find((e) => mismo(e.id, b.ev)); const st = step(b.step_id); const chat = S.chats[ev.chat]
     chat.forEach((m) => { if (m.ev === ev.id) delete m.botones })
     chat.push({ id: nid(), de: 'capataz', hora: now(), texto: st.nombre })
     ev.step_id = st.id; ev.confianza = Math.max(ev.confianza, 0.9); if (ev.avance <= st.avance) ev.avance = 1
@@ -692,7 +783,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     chat.push(msg); return { ok: true }
   },
   'POST /api/cnc/alternativa': (b) => {
-    const ev = S.evidencias.find((e) => e.id === b.ev); const st = step(b.step_id); const chat = S.chats[ev.chat]
+    const ev = S.evidencias.find((e) => mismo(e.id, b.ev)); const st = step(b.step_id); const chat = S.chats[ev.chat]
     chat.forEach((m) => { if (m.ev === ev.id) delete m.alternativas })
     const esDoc = st.avance >= 1 && docRequerido(st.evidencia_exigida) && !st.docs.includes(st.evidencia_exigida)
     const nombre = esDoc ? `Completar ${st.evidencia_exigida.toLowerCase()}: ${st.nombre}` : st.nombre
@@ -703,7 +794,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     log('Agente 1, ejecución', `Reprogramó a ${st.id} por ${c?.causa}`); return { ok: true }
   },
   'POST /api/validacion/:id': (b, _, id) => {
-    const ev = S.evidencias.find((e) => e.id === +id); const st = step(ev.step_id); const chat = S.chats[ev.chat]
+    const ev = S.evidencias.find((e) => mismo(e.id, id)); const st = step(ev.step_id); const chat = S.chats[ev.chat]
     if (b.accion === 'confirmar') { ev.estado = 'validada'; aplicar(st, ev.avance, ev.doc); chat.push({ id: nid(), de: 'agente', hora: now(), pose: 'celebra', texto: `¡Meta cumplida! El supervisor validó **${st.nombre}** en ${Math.round(ev.avance * 100)}%. Buen trabajo de la cuadrilla.` }) }
     else { ev.estado = 'rechazada'; chat.push({ id: nid(), de: 'agente', hora: now(), texto: `El supervisor no validó **${st.nombre}**. Motivo: ${b.motivo || 'sin detalle'}. Si me mandas otra foto lo vuelvo a revisar.` }) }
     log('Supervisor', `${b.accion} ${st.id}`); return { ok: true }
@@ -732,12 +823,13 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
   },
   'POST /api/edp/generar': async (_, __, ___, emit) => {
     emit({ type: 'step', text: 'Calculé el EDP con la BMP: p × q, retención, anticipo y reajuste' })
-    const edp = calcularEdp(S.steps, S.revision, S.evidencias)
+    const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
     emit({ type: 'step', text: `Revisé respaldos: faltan ${edp.faltantes.length} documentos de terreno y ${edp.cumplimiento_faltante.length} de cumplimiento` })
     emit({ type: 'step', text: `Busqué lecciones del mandante: ${D.LECCIONES.filter((l) => l.quien.includes('mandante')).length} encontradas` })
     const hitos = Object.values(IWP).filter((i) => PART[i.partida].pago === 'hito').map((i) => { const ss = S.steps.filter((s) => s.iwp === i.id); return { iwp: i.id, partida: i.partida, avance_steps: ss.map((s) => s.avance), fin_programado: ss.at(-1).fin } })
     const res = { numero: edp.numero, periodo: edp.periodo, totales: edp.totales, lineas: edp.lineas.filter((l) => l.monto > 0).map(({ codigo, descripcion, unidad, periodo, acumulado, monto, pago }) => ({ codigo, descripcion, unidad, periodo, acumulado, monto, pago })),
-      respaldos_faltantes: edp.faltantes, cumplimiento_faltante: edp.cumplimiento_faltante, retencion_por_documento_faltante: D.RETENCION_POR_DOCUMENTO }
+      respaldos_faltantes: edp.faltantes, cumplimiento_faltante: edp.cumplimiento_faltante, retencion_por_documento_faltante: D.RETENCION_POR_DOCUMENTO,
+      validacion_por_codigo: (({ resumen, controles }) => ({ resumen, controles: controles.map(({ nombre, estado, detalle }) => ({ nombre, estado, detalle })) }))(validarEdp(edp)) }
     const schema = { type: 'object', properties: { resumen: { type: 'string' }, alertas: { type: 'array', items: { type: 'object', properties: { partida: { type: 'string' }, severidad: { type: 'string', enum: ['alta', 'media', 'baja'] }, mensaje: { type: 'string' }, accion: { type: 'string' }, leccion: { type: 'string' } }, required: ['partida', 'severidad', 'mensaje', 'accion', 'leccion'] } }, carta_conductora: { type: 'string' } }, required: ['resumen', 'alertas', 'carta_conductora'] }
     let out, meta = null
     if (SET.has) {
@@ -761,16 +853,49 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     S.analisis_edp = { ...out, meta, hora: now() }
     log('Agente 2, financiero', `EDP 3 revisado: ${out.alertas.length} alertas`, meta); return S.analisis_edp
   },
+  'GET /api/edp/validacion': () => validarEdp(calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)),
+  'POST /api/edp/pedir-todos': () => {
+    const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
+    const n = pedirDocumentos(edp.faltantes)
+    log('Agente 2, financiero', `Pidió ${n} documentos a las cuadrillas`); return { ok: true, pedidos: n }
+  },
+  // Oficina técnica carga un documento (de una tarea o del mandante); Rito revisa que sea el que corresponde
+  'POST /api/edp/documento': async (_, fd, __, emit = () => {}) => {
+    const stepId = fd.get('step_id'), cumpId = fd.get('cumplimiento_id')
+    const st = stepId ? step(stepId) : null, cd = cumpId ? S.cumplimiento.find((d) => d.id === cumpId) : null
+    if (!st && !cd) throw new Error('Falta indicar a qué corresponde el documento')
+    const esperado = st ? `${st.evidencia_exigida} de la tarea «${st.nombre}»` : cd.documento
+    const adj = await prepararAdjuntos(fd.getAll('archivo'))
+    if (!adj.imagenes.length && !adj.documentos.length && !adj.textos.length) throw new Error(adj.avisos[0] || 'Adjunta una foto o un PDF del documento')
+    emit({ type: 'step', text: `Recibí ${resumenAdjuntos(adj)}` })
+    let out, meta = null
+    if (SET.has) {
+      emit({ type: 'step', text: 'Rito está revisando que el documento sea el que corresponde' })
+      const schema = { type: 'object', properties: { corresponde: { type: 'boolean' }, firmado: { type: 'boolean' }, observacion: { type: 'string' } }, required: ['corresponde', 'firmado', 'observacion'] }
+      ;[out, meta] = await ask(`Eres el asistente de oficina técnica de una obra de montaje industrial. Revisas un documento que respalda el estado de pago. Di si corresponde al documento esperado (tipo de documento, tarea o período), si se ve firmado, y en observacion explica en una o dos frases qué viste y qué falta si no sirve. Los datos son sintéticos de una demo. ${ESTILO}`,
+        `Documento esperado: ${esperado}.\n${describirAdjuntos(adj)}`, { schema, images: adj.imagenes.map((i) => i.blob), documentos: adj.documentos, emit })
+    } else {
+      await pausa(400)
+      out = { corresponde: true, firmado: true, observacion: 'Modo simulado: lo acepté sin revisar el contenido. Con Claude activo reviso que sea el documento correcto y que esté firmado.' }
+    }
+    const ok = out.corresponde && out.firmado
+    if (ok && st) { aplicar(st, st.avance, true); if (!S.pedidos.some((p) => p.step_id === st.id)) S.pedidos.push({ id: nid(), step_id: st.id, documento: st.evidencia_exigida, cuadrilla: st.cuadrilla, estado: 'recibido', hora: now(), recibido: now() }) }
+    if (ok && cd) cd.estado = 'ok'
+    S.documentos.unshift({ id: nid(), para: esperado, archivo: fd.getAll('archivo').map((f) => f.name).join(', '), aceptado: ok, observacion: out.observacion, hora: now(), meta,
+      miniatura: adj.imagenes[0]?.url || '' })
+    log('Oficina técnica', `${ok ? 'Aceptó' : 'Observó'} ${esperado}`, meta)
+    return { ok, observacion: out.observacion }
+  },
   'POST /api/edp/pedir-respaldo': (b) => {
     const st = step(b.step_id)
-    S.chats[`${st.cuadrilla}-D`].push({ id: nid(), de: 'agente', hora: now(), pose: 'foto', texto: `Hola, una ayuda: para cerrar **${st.nombre}** falta el ${st.evidencia_exigida.toLowerCase()}. ¿Me mandas una foto del documento firmado?`, sugerencias: ['Te lo mando hoy', 'No lo tengo, ¿quién lo firma?'] })
+    pedirDocumentos([{ step: st.id, nombre: st.nombre, documento: st.evidencia_exigida, cuadrilla: st.cuadrilla }])
     if (S.analisis_edp) S.analisis_edp.alertas = S.analisis_edp.alertas.filter((a) => !(b.step_id.startsWith(a.partida) || a.mensaje.includes(st.nombre)))
     log('Agente 2, financiero', `Pidió ${st.evidencia_exigida} a ${st.cuadrilla}`); return { ok: true }
   },
   'POST /api/edp/linea/:codigo': (b, _, codigo) => {
     S.revision[codigo] = { estado: b.accion, comentario: b.comentario || '', hora: now() }
     if (b.accion === 'respaldo') {
-      const l = calcularEdp(S.steps, S.revision, S.evidencias).lineas.find((x) => x.codigo === codigo)
+      const l = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento).lineas.find((x) => x.codigo === codigo)
       const o = l.faltantes[0] || l.respaldos[0]
       if (o) routes['POST /api/edp/pedir-respaldo']({ step_id: o.step })
     }
@@ -803,12 +928,12 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
     const pregunta = b.pregunta || audio?.texto || 'Revisa los adjuntos y dime qué ves.'
     if (adj.chips.length || adj.imagenes.length || audio) emit({ type: 'step', text: `Abrí ${resumenAdjuntos(adj)}` })
     emit({ type: 'step', text: 'Consultando avance, EDP, war room, programa y lecciones' })
-    const edp = calcularEdp(S.steps, S.revision, S.evidencias)
+    const edp = calcularEdp(S.steps, S.revision, S.evidencias, S.cumplimiento)
     const plan = planState(), wr = warroomState(edp, plan)
     const extra = { war_room: wr.tiles.map(({ grupo, nombre, valor, detalle, estado }) => ({ grupo, nombre, valor, detalle, estado })), series_semanales: wr.series,
       ficha: { ...FICHA, presupuesto: PRESUPUESTO, dotacion_total: dotacion(D.CUADRILLAS).total },
       programa: { pbc: plan.pbc, ppc: plan.trisemanal.ppc, restricciones: plan.trisemanal.semanas.flatMap((w, k) => w.items.filter((i) => i.restricciones.length).map((i) => ({ semana: k + 1, tarea: i.nombre, restricciones: i.restricciones }))).slice(0, 15), propuestas: S.propuestas.map(({ nombre, estado, raf }) => ({ nombre, estado, raf })) },
-      bandeja_oficina_tecnica: { por_validar: S.evidencias.filter((e) => e.estado === 'pendiente').length, alertas_edp: S.analisis_edp?.alertas || [], documentos: D.CUMPLIMIENTO } }
+      bandeja_oficina_tecnica: { por_validar: S.evidencias.filter((e) => e.estado === 'pendiente').length, alertas_edp: S.analisis_edp?.alertas || [], documentos: S.cumplimiento } }
     let txt, meta = null, sugerencias = []
     if (SET.has) {
       const ctx = { ...contextoGestion(), ...extra, edp_actual: { totales: edp.totales, lineas: edp.lineas.map(({ codigo, descripcion, monto, periodo, unidad }) => ({ codigo, descripcion, monto, periodo, unidad })) }, edp_anteriores: D.EDP_ANTERIORES, proyecto: D.PROYECTO,
@@ -841,6 +966,79 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
   },
 }
 
+// ---------------------------------------------------------------- en vivo entre dispositivos
+const SALA = new URLSearchParams(window.location?.search || '').get('sala') || 'obra-demo'
+const NO_DIFUNDIR = /^\/api\/(settings|state|muestras)/
+const MAX_REALTIME = 240000 // Supabase Realtime acepta mensajes de hasta 256 KB
+let VIVO = null, respondiendo = null, alDia = false
+const capatazDe = (chat) => { const [c, t] = String(chat).split('-'); return D.CUADRILLAS.find((x) => x.id === c)?.turnos.find((x) => x.id === t)?.capataz || 'Un capataz' }
+// Texto del aviso en vivo. chats: a qué teléfonos les toca verlo (sin chats lo ven todos);
+// texto_capataz: lo mismo dicho al capataz en su propio teléfono. Nunca lleva montos.
+function describirCambio(ops) {
+  const enChats = ops.filter((o) => o.k === 'chats').map((o) => {
+    const viejos = new Set((S.chats[o.sub] || []).map((m) => String(m.id)))
+    return { chat: o.sub, nuevos: o.up.filter((x) => !viejos.has(String(x.id))) }
+  })
+  for (const { chat, nuevos } of enChats) {
+    const m = nuevos.find((x) => x.de === 'capataz')
+    if (m) return { texto: `${capatazDe(chat)} reportó: ${m.texto || m.audio?.texto || 'mandó adjuntos'}`, chats: [chat] }
+  }
+  const pedidos = enChats.filter((c) => c.nuevos.some((x) => x.tipo === 'pedido')).map((c) => c.chat)
+  if (pedidos.length) {
+    const a = pedidos.length === 1 ? capatazDe(pedidos[0]) : `${pedidos.length} capataces`
+    return { texto: `Oficina técnica pidió documentos a ${a}`, texto_capataz: 'Oficina técnica te pidió documentos', chats: pedidos }
+  }
+  const st = ops.find((o) => o.k === 'steps')?.up.find((x) => { const a = S.steps.find((y) => y.id === x.id); return a && a.avance !== x.avance })
+  if (st) return { texto: `Avance al ${Math.round(st.avance * 100)}%: ${st.nombre}` }
+  const ev = ops.find((o) => o.k === 'evidencias')?.up[0]
+  if (ev) {
+    const validada = ev.estado === 'validada'
+    return { texto: validada ? 'Oficina técnica validó un avance' : 'Llegó una evidencia nueva', texto_capataz: validada ? 'Oficina técnica validó tu avance' : undefined, chats: ev.chat ? [ev.chat] : undefined }
+  }
+  const escritos = enChats.filter((c) => c.nuevos.length).map((c) => c.chat)
+  if (escritos.length) return { texto: `Rito le escribió a ${escritos.length === 1 ? capatazDe(escritos[0]) : `${escritos.length} capataces`}`, texto_capataz: 'Rito te escribió', chats: escritos }
+  return { texto: 'Se actualizó la obra' }
+}
+function avisar(aviso) {
+  const a = typeof aviso === 'string' ? { texto: aviso } : aviso
+  window.dispatchEvent(new CustomEvent('edp-vivo', { detail: { ...a, hora: now() } }))
+  window.dispatchEvent(new Event('edp-refresh'))
+}
+function paquete(ops) {
+  const p = empacar(ops)
+  return pesoDe(p) > MAX_REALTIME ? { ...p, imgs: p.imgs.map(() => '') } : p // muy pesado: va sin fotos
+}
+// Los IWP creados en este dispositivo (P6 importado o tarea nueva aprobada) viven en IWP, fuera de S:
+// se copian a S para que viajen con el parche, y al recibir se restauran
+const copiarIwp = () => { S.iwp_nuevos = clone(iwpExtra()) }
+function restaurarIwp() {
+  for (const k of Object.keys(IWP)) if (IWP[k].nuevo && !S.iwp_nuevos?.[k]) delete IWP[k]
+  Object.assign(IWP, clone(S.iwp_nuevos || {}))
+}
+function difundir(antes, ruta) {
+  if (!VIVO || NO_DIFUNDIR.test(ruta)) return
+  if (ruta === '/api/reset') return VIVO.enviar({ tipo: 'reset' })
+  copiarIwp()
+  const ops = parche(antes, S)
+  if (ops.length) VIVO.enviar({ tipo: 'parche', p: paquete(ops) })
+}
+function recibir(m) {
+  if (m.tipo === 'reset') { S = sembrar(); avisar('Se reinició la demo en otro dispositivo') }
+  else if (m.tipo === 'parche') { const ops = desempacar(m.p); const txt = describirCambio(ops); aplicarParche(S, ops); restaurarIwp(); avisar(txt) }
+  else if (m.tipo === 'hola') {
+    // Llegó otro dispositivo: le mando lo que cambió desde la semilla (si otro ya respondió, no repito)
+    clearTimeout(respondiendo)
+    respondiendo = setTimeout(() => { copiarIwp(); const ops = parche(SEMILLA, S); if (ops.length) VIVO.enviar({ tipo: 'estado', para: m.de, p: paquete(ops) }) }, 150 + Math.random() * 600)
+  } else if (m.tipo === 'estado') {
+    if (m.para !== VIVO.estado.yo) return clearTimeout(respondiendo)
+    if (alDia) return
+    alDia = true
+    aplicarParche(S, desempacar(m.p))
+    restaurarIwp()
+    avisar('Al día con lo que pasó en los otros dispositivos')
+  }
+}
+
 function match(method, path) {
   for (const [k, fn] of Object.entries(routes)) {
     const [m, p] = k.split(' ')
@@ -852,31 +1050,43 @@ function match(method, path) {
 }
 
 // Intercepta fetch('/api/...') y ofrece window.__edpStream para las llamadas con progreso
+let VIVO_CFG = null
 export async function install({ server = false } = {}) {
   const orig = (ORIG = window.fetch.bind(window))
   MODE.server = server
   if (server) {
-    try { const j = await (await orig(`${API}/api/settings`)).json(); Object.assign(SET, { model: j.model, effort: j.effort, has: j.has_key, key_source: j.key_source, sin_estado: !!j.sin_estado }) } catch { /* sin backend */ }
+    try { const j = await (await orig(`${API}/api/settings`)).json(); Object.assign(SET, { model: j.model, effort: j.effort, has: j.has_key, key_source: j.key_source, sin_estado: !!j.sin_estado }); VIVO_CFG = j.vivo || null } catch { /* sin backend */ }
     // Versión publicada: el servidor no guarda estado, así que modelo y esfuerzo quedan en este navegador
     if (SET.sin_estado) try { Object.assign(SET, JSON.parse(localStorage.getItem('rito-ia') || '{}')) } catch { /* sin preferencias */ }
   } else refreshSample()
+  // En vivo: entre pestañas siempre; entre dispositivos si la versión publicada entrega Supabase
+  if (typeof document !== 'undefined') {
+    VIVO = crearCanales({ sala: SALA, alRecibir: recibir, alCambiarEstado: () => window.dispatchEvent(new Event('edp-refresh')) })
+    if (VIVO_CFG) VIVO.supabase({ ...VIVO_CFG, sala: SALA }).catch(() => { /* sin Realtime: sigue local */ })
+    VIVO.enviar({ tipo: 'hola' })
+  }
   window.fetch = async (input, opts = {}) => {
     const url = typeof input === 'string' ? input : input.url
     if (!url.startsWith('/api/')) return orig(input, opts)
-    const [handler, param] = match((opts.method || 'GET').toUpperCase(), url.split('?')[0])
+    const metodo = (opts.method || 'GET').toUpperCase(), ruta = url.split('?')[0]
+    const [handler, param] = match(metodo, ruta)
     const reply = (code, body) => new Response(JSON.stringify(body), { status: code, headers: { 'Content-Type': 'application/json' } })
     if (!handler) return reply(404, { detail: 'No existe' })
+    const antes = metodo !== 'GET' && VIVO ? instantanea(S) : null
     try {
       const isForm = opts.body instanceof FormData
       return reply(200, await handler(!isForm && opts.body ? JSON.parse(opts.body) : {}, isForm ? opts.body : null, param, () => {}))
-    } catch (e) { return reply(400, { detail: e.message }) }
+    } catch (e) { return reply(400, { detail: e.message }) } finally { if (antes) difundir(antes, ruta) }
   }
   window.__edpStream = async (path, body, onEvent) => {
     const [handler, param] = match('POST', path)
     if (!handler) throw new Error('No existe')
     const isForm = body instanceof FormData
-    const data = await handler(isForm ? {} : body || {}, isForm ? body : null, param, (ev) => onEvent?.(ev))
-    onEvent?.({ type: 'done', data })
-    return data
+    const antes = VIVO ? instantanea(S) : null
+    try {
+      const data = await handler(isForm ? {} : body || {}, isForm ? body : null, param, (ev) => onEvent?.(ev))
+      onEvent?.({ type: 'done', data })
+      return data
+    } finally { if (antes) difundir(antes, path) }
   }
 }

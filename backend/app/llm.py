@@ -51,7 +51,15 @@ class Settings:
 
     def public(self) -> dict:
         return {"model": self.model, "effort": self.effort, "has_key": self.has_key,
-                "key_source": self.key_source, "modelos": MODELOS, "esfuerzos": ESFUERZOS}
+                "key_source": self.key_source, "modelos": MODELOS, "esfuerzos": ESFUERZOS, "vivo": vivo()}
+
+
+def vivo() -> dict | None:
+    """Avances en vivo (Supabase Realtime): solo se entrega una clave publishable, nunca la secret."""
+    url, key = os.getenv("SUPABASE_URL", ""), os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
+    if url.startswith("https://") and url.endswith(".supabase.co") and key.startswith("sb_publishable_"):
+        return {"url": url, "key": key}
+    return None
 
 
 SETTINGS = Settings()

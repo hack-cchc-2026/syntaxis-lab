@@ -23,3 +23,9 @@
 - [x] 5.1 Adjuntar fotos, videos, PDF y planillas (.xlsx, .csv) en el chat del capataz y en "Pregúntale a la obra" (RF-MOV-03, RF-AGT-02): el video viaja como cuadros, el PDF como documento y la planilla como texto; verificar con `npm test` en `frontend/` y en la raíz
 - [x] 5.2 Notas de voz transcritas en el teléfono (Web Speech API en el navegador, reconocedor del sistema en Android) (RF-MOV-03, RF-AGT-02); verificar grabando una nota en la vista Capataz
 - [x] 5.3 La APK muestra solo el chat de Rito y las tareas del día del capataz (RF-ROL-07, RF-MOV-11); verificar en la web con `?capataz`
+
+## 6. Validación del EDP y avances en vivo
+
+- [x] 6.1 Validación del EDP hecha por el código (RF-EDP-01, RF-EDP-07): por partida cuadra precio × cantidad, suma por tarea, acumulado dentro de lo contratado, respaldo validado y documentos de la BMP; en el total, bruto, reajuste, retenciones, anticipo, neto, documentos del mandante y umbral de revisión. Cada partida queda lista, observada o bloqueada; verificar con `npm test` en `frontend/` (`validacion-edp.test.js`)
+- [x] 6.2 Pedir y cargar documentos (RF-EDP-03, RF-MOV-07): oficina técnica pide los documentos faltantes a cada cuadrilla con un mensaje de Rito sin montos, o los carga ella; Rito revisa que el documento corresponda y esté firmado y la partida se libera; verificar con `npm test` en `frontend/` y en la vista Oficina técnica
+- [x] 6.3 Avances del capataz en vivo en la web (RF-MOV-03, RF-EDP-02): cada cambio viaja como parche del estado por BroadcastChannel (pestañas del mismo equipo) y por Supabase Realtime Broadcast entre equipos (solo con `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY`; la clave secreta nunca sale del servidor); verificar con `npm test` en `frontend/` y en la raíz, y abriendo `?capataz` y Oficina técnica a la vez
