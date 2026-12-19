@@ -27,6 +27,25 @@ export type Modulo = (typeof MODULOS)[number]
 export const ACCIONES = ['ver', 'crear', 'editar', 'aprobar', 'eliminar'] as const
 export type Accion = (typeof ACCIONES)[number]
 
+export const NOMBRE_MODULO: Record<Modulo, string> = {
+  usuarios: 'Usuarios y roles',
+  mantenedores: 'Mantenedores',
+  bmp: 'Bases de medición y pago',
+  programa: 'Programa y Gantt',
+  reportes: 'Reportes de terreno',
+  revision_edp: 'Revisión del EDP',
+  edp: 'Estados de pago enviados',
+  war_room: 'War room',
+}
+
+export const NOMBRE_ACCION: Record<Accion, string> = {
+  ver: 'ver',
+  crear: 'crear',
+  editar: 'editar',
+  aprobar: 'aprobar',
+  eliminar: 'eliminar',
+}
+
 export const NOMBRE_ROL: Record<Rol, string> = {
   admin: 'Administración',
   gerencia: 'Gerencia',
