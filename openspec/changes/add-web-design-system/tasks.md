@@ -4,7 +4,7 @@
 
 - [x] 1.1 Registrar la dirección elegida (A. Plano técnico) y la decisión de Tailwind en `docs/adr/0002-direccion-a-tailwind.md`
 - [x] 1.2 `design/tokens.json` y `scripts/tokens.mjs` que generan `design/build/theme.css` (Tailwind v4) y `design/build/nativewind-theme.cjs`; verificado: compila con Tailwind v4.3.5 y no expone la paleta por defecto
-- [ ] 1.3 Conectar el tema en `web/src/index.css` y en `mobile/tailwind.config.js`, con fuentes IBM Plex (@fontsource en web, @expo-google-fonts en app); verificar escenario "Cambiar el color principal"
+- [x] 1.3 Conectar el tema en `web/src/index.css` y en `mobile/tailwind.config.js`, con fuentes IBM Plex (@fontsource en web, @expo-google-fonts en app); verificar escenario "Cambiar el color principal"
 
 ## 2. Componentes y shell
 
