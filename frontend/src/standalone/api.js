@@ -2,7 +2,7 @@
 // con estado en memoria del navegador. La IA usa la cuenta de Claude de quien abre la página (capacidad sample).
 import SEED from './seed.json'
 import { describirAdjuntos, prepararAdjuntos } from './adjuntos.js'
-import { aplicarParche, crearCanales, desempacar, empacar, instantanea, parche, pesoDe } from './vivo.js'
+import { aplicarParche, crearCanales, desempacar, empacar, instantanea, parche, pesoDe, respuestaParcial } from './vivo.js'
 import { FICHA, ORGANIGRAMA, SUPERVISORES, DISCIPLINA, warRoom, dotacion } from './obra.js'
 import { bmpEstandar, PBC, actividadesDesdePlan, stepsDesdeActividad, xerExport, xerParse, NUEVAS_REV_C, trisemanal, CONTRATO, addDays as addD } from './plan.js'
 import { REPORTES } from './reportes.js'
@@ -823,6 +823,7 @@ const routes = {
     const chat = S.chats[key]
     chat.push({ id: nid(), de: 'capataz', hora: now(), texto, imagenes: imgs.map((i) => i.url), adjuntos: adj.chips, audio })
     if (adj.avisos.length) chat.push({ id: nid(), de: 'agente', hora: now(), texto: adj.avisos.join('\n\n'), aviso: true })
+    emit({ type: 'vivo', chat: key }) // la web ve el mensaje ya, sin esperar la respuesta de Rito
     const ctx = stepsDeCuadrilla(S.steps, crew.id)
     const alts = candidatasAlternativas(S.steps, crew.id, /lluv|llov|clima|viento/.test(norm(dicho)))
     emit({ type: 'step', text: `Cargué ${ctx.length} tareas abiertas de su cuadrilla y ${alts.length} alternativas listas` })
@@ -1161,14 +1162,21 @@ function describirCambio(ops) {
       documentos: c.nuevos.filter((x) => x.tipo === 'pedido').flatMap((x) => (x.pedidos || []).map((d) => d.documento)) }))
     return { texto: `Oficina técnica pidió documentos a ${a}`, texto_capataz: 'Oficina técnica te pidió documentos', chats: pedidos, pedido: detalle }
   }
+  // Oficina técnica validó o rechazó un avance que estaba por revisar: se le avisa al capataz en su teléfono
+  const evs = ops.find((o) => o.k === 'evidencias')?.up || []
+  const revisada = evs.find((x) => ['validada', 'rechazada'].includes(x.estado) && S.evidencias.find((y) => y.id === x.id)?.estado === 'pendiente')
+  if (revisada) {
+    const ok = revisada.estado === 'validada'
+    return { texto: ok ? 'Oficina técnica validó un avance' : 'Oficina técnica rechazó un avance',
+      texto_capataz: ok ? 'El supervisor validó tu avance' : 'El supervisor no validó tu avance: el motivo está en el chat', chats: revisada.chat ? [revisada.chat] : undefined }
+  }
   const st = ops.find((o) => o.k === 'steps')?.up.find((x) => { const a = S.steps.find((y) => y.id === x.id); return a && a.avance !== x.avance })
   if (st) return { texto: `Avance al ${Math.round(st.avance * 100)}%: ${st.nombre}` }
-  const ev = ops.find((o) => o.k === 'evidencias')?.up[0]
-  if (ev) {
-    const validada = ev.estado === 'validada', rechazada = ev.estado === 'rechazada'
-    return { texto: validada ? 'Oficina técnica validó un avance' : rechazada ? 'Oficina técnica rechazó un avance' : 'Llegó una evidencia nueva',
-      texto_capataz: validada ? 'El supervisor validó tu avance' : rechazada ? 'El supervisor no validó tu avance: el motivo está en el chat' : undefined, chats: ev.chat ? [ev.chat] : undefined }
-  }
+  // Rito le contestó al capataz (su mensaje ya había llegado antes, al tiro)
+  const respondio = enChats.find((c) => c.nuevos.some((x) => x.de === 'agente') && S.chats[c.chat]?.at(-1)?.de === 'capataz')
+  const ev = evs[0]
+  if (respondio) return { texto: ev?.estado === 'pendiente' ? `Rito anotó el reporte de ${capatazDe(respondio.chat)}: queda por validar` : `Rito le respondió a ${capatazDe(respondio.chat)}`, chats: [respondio.chat] }
+  if (ev) return { texto: 'Llegó una evidencia nueva', chats: ev.chat ? [ev.chat] : undefined }
   const escritos = enChats.filter((c) => c.nuevos.length).map((c) => c.chat)
   if (escritos.length) return { texto: `Rito le escribió a ${escritos.length === 1 ? capatazDe(escritos[0]) : `${escritos.length} capataces`}`, texto_capataz: 'Rito te escribió', chats: escritos }
   return { texto: 'Se actualizó la obra' }
@@ -1196,9 +1204,39 @@ function difundir(antes, ruta) {
   const ops = parche(antes, S)
   if (ops.length) VIVO.enviar({ tipo: 'parche', p: paquete(ops) })
 }
+// Lo que hace una ruta mientras corre. Sin esto, los otros dispositivos se enteraban recién cuando Claude terminaba
+// de responder: ahora el mensaje del capataz sale al tiro ({type:'vivo', chat}) y, mientras Rito piensa, viajan
+// sus pasos y el texto de su respuesta a medida que se escribe; el cambio completo sale al final, como antes.
+const CADA_ESCRIBIENDO_MS = 400
+function enVivo(cambia, ruta) {
+  let antes = cambia && VIVO ? instantanea(S) : null, chat = null, ultimo = 0, paso = '', parcial = ''
+  const escribiendo = (forzar) => {
+    if (!VIVO || !chat || (!forzar && Date.now() - ultimo < CADA_ESCRIBIENDO_MS)) return
+    ultimo = Date.now()
+    VIVO.enviar({ tipo: 'escribiendo', chat, paso, parcial })
+  }
+  return {
+    evento: (onEvent) => (ev) => {
+      if (ev?.type === 'vivo') {
+        if (antes) { difundir(antes, ruta); antes = instantanea(S) }
+        window.dispatchEvent(new Event('edp-refresh')) // este mismo teléfono también ve su mensaje al tiro
+        if (ev.chat) { chat = ev.chat; paso = ev.texto || 'Rito está leyendo el mensaje'; escribiendo(true) }
+        return
+      }
+      if (ev?.type === 'step') { paso = ev.text; escribiendo(true) }
+      if (ev?.type === 'delta') { const r = respuestaParcial(ev.text); if (r) { parcial = r; escribiendo() } }
+      onEvent?.(ev)
+    },
+    cerrar: () => {
+      if (antes) difundir(antes, ruta)
+      if (VIVO && chat) VIVO.enviar({ tipo: 'escribiendo', chat, fin: true })
+    },
+  }
+}
 function recibir(m) {
   if (m.tipo === 'reset') { if (ESCENARIOS[m.escenario]) cambiarEscenario(m.escenario); else S = sembrar(); avisar('Se reinició la demo en otro dispositivo') }
   else if (m.tipo === 'escenario') { if (ESCENARIOS[m.id] && m.id !== ESCENARIO) { cambiarEscenario(m.id); avisar(`La demo cambió a «${ESCENARIOS[m.id].nombre}»`) } }
+  else if (m.tipo === 'escribiendo') window.dispatchEvent(new CustomEvent('edp-escribiendo', { detail: { chat: m.chat, paso: m.paso, parcial: m.parcial, fin: !!m.fin } }))
   else if (m.tipo === 'parche') { const ops = desempacar(m.p); const txt = describirCambio(ops); aplicarParche(S, ops); restaurarIwp(); avisar(txt) }
   else if (m.tipo === 'hola') {
     // Llegó otro dispositivo: le mando lo que cambió desde la semilla (si otro ya respondió, no repito)
@@ -1248,21 +1286,21 @@ export async function install({ server = false } = {}) {
     const [handler, param] = match(metodo, ruta)
     const reply = (code, body) => new Response(JSON.stringify(body), { status: code, headers: { 'Content-Type': 'application/json' } })
     if (!handler) return reply(404, { detail: 'No existe' })
-    const antes = metodo !== 'GET' && VIVO ? instantanea(S) : null
+    const vivo = enVivo(metodo !== 'GET', ruta)
     try {
       const isForm = opts.body instanceof FormData
-      return reply(200, await handler(!isForm && opts.body ? JSON.parse(opts.body) : {}, isForm ? opts.body : null, param, () => {}))
-    } catch (e) { return reply(400, { detail: e.message }) } finally { if (antes) difundir(antes, ruta) }
+      return reply(200, await handler(!isForm && opts.body ? JSON.parse(opts.body) : {}, isForm ? opts.body : null, param, vivo.evento()))
+    } catch (e) { return reply(400, { detail: e.message }) } finally { vivo.cerrar() }
   }
   window.__edpStream = async (path, body, onEvent) => {
     const [handler, param] = match('POST', path)
     if (!handler) throw new Error('No existe')
     const isForm = body instanceof FormData
-    const antes = VIVO ? instantanea(S) : null
+    const vivo = enVivo(true, path)
     try {
-      const data = await handler(isForm ? {} : body || {}, isForm ? body : null, param, (ev) => onEvent?.(ev))
+      const data = await handler(isForm ? {} : body || {}, isForm ? body : null, param, vivo.evento(onEvent))
       onEvent?.({ type: 'done', data })
       return data
-    } finally { if (antes) difundir(antes, path) }
+    } finally { vivo.cerrar() }
   }
 }

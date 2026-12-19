@@ -137,6 +137,7 @@ h4 { font-size: 15px }
 .cnc { margin-top: 6px }
 .cnc .tag { margin: 0 }
 .typing { display: flex; gap: 10px; align-items: center }
+.typing.con-texto { flex-direction: column; align-items: flex-start; gap: 4px }
 .dots { display: flex; gap: 4px }
 .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--soft); animation: pulse 1s infinite }
 .dots i:nth-child(2) { animation-delay: .2s }

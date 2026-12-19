@@ -119,3 +119,16 @@ export function crearCanales({ alRecibir, alCambiarEstado, sala = 'obra-demo' })
   }
   return { enviar, supabase, estado }
 }
+
+// Texto de la respuesta de Rito mientras se escribe. Rito contesta un JSON (tarea, avance, respuesta…); de lo que va
+// llegando se saca el campo "respuesta", aunque esté a medias, para mostrarlo letra a letra.
+export function respuestaParcial(json) {
+  const m = /"respuesta"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(json || '')
+  if (!m) return ''
+  const crudo = m[1].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, '') // un escape cortado al final se deja para el próximo trozo
+  try {
+    return JSON.parse(`"${crudo}"`)
+  } catch {
+    return crudo.replace(/\\n/g, '\n').replace(/\\"/g, '"')
+  }
+}
