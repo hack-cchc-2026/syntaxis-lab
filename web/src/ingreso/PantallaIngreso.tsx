@@ -88,7 +88,7 @@ export function PantallaIngreso({ aviso }: Props) {
               {import.meta.env.DEV ? (
                 <>
                   Falta configurar Supabase: copia <span className="font-mono">web/.env.example</span> a{' '}
-                  <span className="font-mono">web/.env.local</span> y completa la URL y la anon key.
+                  <span className="font-mono">web/.env.local</span> y completa la URL y la publishable key.
                 </>
               ) : (
                 'El ingreso no está disponible por ahora. Intenta más tarde.'

@@ -90,16 +90,28 @@ def sembrar_demo(db: Session) -> None:
     db.commit()
 
 
+def cabeceras_admin(clave_api: str) -> dict[str, str]:
+    """Cabeceras para la API de administración de Supabase Auth.
+
+    La clave secreta nueva (sb_secret_...) no es un JWT: va solo en `apikey`. La service_role
+    heredada es un JWT y además va como Bearer.
+    """
+    if clave_api.startswith("sb_"):
+        return {"apikey": clave_api}
+    return {"apikey": clave_api, "Authorization": f"Bearer {clave_api}"}
+
+
 def crear_usuarios_auth(clave: str) -> None:
     """Crea en Supabase Auth un usuario por persona sintética (correo confirmado)."""
     settings = get_settings()
-    if not settings.supabase_service_role_key:
-        sys.exit("Falta SUPABASE_SERVICE_ROLE_KEY en backend/.env (ver `npx supabase status`).")
+    clave_api = settings.supabase_secret_key or settings.supabase_service_role_key
+    if not clave_api:
+        sys.exit(
+            "Falta SUPABASE_SECRET_KEY en backend/.env (la clave secreta sb_secret_...; "
+            "en local la muestra `npx supabase status`)."
+        )
     url = f"{settings.supabase_url.rstrip('/')}/auth/v1/admin/users"
-    cabeceras = {
-        "apikey": settings.supabase_service_role_key,
-        "Authorization": f"Bearer {settings.supabase_service_role_key}",
-    }
+    cabeceras = cabeceras_admin(clave_api)
     with httpx.Client(timeout=10) as cliente:
         for _, correo, _ in PERSONAS:
             respuesta = cliente.post(

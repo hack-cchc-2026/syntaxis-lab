@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     # y la API valida con las claves públicas (JWKS).
     supabase_jwt_secret: str | None = None
     # Solo para la semilla (crea usuarios sintéticos en Supabase Auth). Nunca en la web ni la app.
+    # Clave secreta nueva de Supabase (sb_secret_...); la service_role heredada sigue sirviendo.
+    supabase_secret_key: str | None = None
     supabase_service_role_key: str | None = None
     # Lista JSON, por ejemplo ["http://localhost:5173"].
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]

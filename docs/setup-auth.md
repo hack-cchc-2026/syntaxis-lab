@@ -13,9 +13,9 @@ Cómo quedan el ingreso con Google y con correo y clave (change `add-auth-roles`
 ## Local
 
 ```bash
-npx supabase start                         # muestra la URL, la anon key y la service_role key
-cp backend/.env.example backend/.env       # pega la service_role key en SUPABASE_SERVICE_ROLE_KEY
-cp web/.env.example web/.env.local         # pega la anon key en VITE_SUPABASE_ANON_KEY
+npx supabase start                         # muestra la URL, la publishable key y la secret key
+cp backend/.env.example backend/.env       # pega la secret key en SUPABASE_SECRET_KEY
+cp web/.env.example web/.env.local         # pega la publishable key en VITE_SUPABASE_PUBLISHABLE_KEY
 cd backend
 uv run alembic upgrade head
 uv run python -m app.seed --auth           # roles, permisos, proyectos y personas sintéticas
@@ -68,4 +68,5 @@ En el panel de Supabase del proyecto:
 - **Authentication > Sign In / Providers:** Email habilitado con "Confirm email"; Google habilitado con el ID de cliente web (y el de Android en "Client IDs") y su secreto.
 - **Authentication > URL Configuration:** Site URL con la URL pública de la web; Redirect URLs con esa URL y `edp0hh://`.
 - La API solo necesita `SUPABASE_URL` (valida con JWKS). Si el proyecto aún firma con HS256 heredado, define también `SUPABASE_JWT_SECRET`.
-- La `service_role` key solo se usa para correr la semilla y nunca va en la web ni en la app.
+- Claves de API nuevas de Supabase: la **publishable key** (`sb_publishable_...`) va en la web y la app; la **secret key** (`sb_secret_...`) solo en `backend/.env` para correr la semilla, y nunca en la web ni en la app. La secret key no es un JWT: la semilla la manda solo en la cabecera `apikey`. Las claves heredadas (anon y service_role) siguen sirviendo mientras el proyecto las tenga activas.
+- La API no usa ninguna de esas claves: valida el token de cada usuario con las claves públicas de firma (JWKS), así que no cambia al pasar a las claves nuevas ni al desactivar las heredadas.
