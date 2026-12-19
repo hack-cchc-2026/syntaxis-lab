@@ -121,7 +121,7 @@ const ROLES = [
 ]
 
 const GUIA = [
-  ['capataz', 'Manda la foto de las vigas del eje B', 'Elige la foto de prueba y escribe que terminaste.'],
+  ['capataz', 'Reporta el avance de las vigas del eje B', 'Saca o adjunta una foto, o escribe que terminaste.'],
   ['capataz', 'Di que no pudiste avanzar por lluvia', 'El agente registra la causa y te propone otra tarea.'],
   ['ot', 'Revisa la bandeja y el EDP con IA', 'Valida lo pendiente y pide el protocolo que falta.'],
   ['mandante', 'Aprueba, observa y descarga el PDF', 'Cada decisión queda trazada por partida.'],
@@ -380,17 +380,14 @@ function EntregaTurno({ c, tu }) {
 function Phone({ c, tu, chat, draft, setDraft }) {
   const { s, runAgent, act, run } = useApp()
   const [files, setFiles] = useState([])
-  const [muestras, setMuestras] = useState([])
   const voz = useNotaDeVoz()
   const [cerrandoVoz, setCerrandoVoz] = useState(false)
   const end = useRef(null)
   const input = useRef(null)
   const busy = act?.path === '/api/evidencia'
-  useEffect(() => { api('/api/muestras').then(setMuestras).catch(() => {}) }, [])
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [chat.length, busy, act?.pasos.length])
   useEffect(() => { if (draft) input.current?.focus() }, [draft])
 
-  const addSample = async (m) => { const b = await (await fetch(m.url)).blob(); setFiles((f) => [...f, new File([b], m.nombre + '.jpg', { type: 'image/jpeg' })]) }
   const send = async (texto = draft) => {
     let audio = null
     if (voz.grabando) {
@@ -439,7 +436,6 @@ function Phone({ c, tu, chat, draft, setDraft }) {
       {last?.sugerencias?.length > 0 && !busy && <div className="quick sug">{last.sugerencias.map((q) => <button key={q} disabled={cerrandoVoz} onClick={() => send(q)}>{q}</button>)}</div>}
       <div className="quick">{RAPIDAS.map(([l, t]) => <button key={l} disabled={cerrandoVoz} onClick={() => (t.endsWith('?') ? send(t) : setDraft(t))}>{l}</button>)}</div>
       <PorEnviar files={files} setFiles={setFiles} />
-      <div className="samples"><span>Fotos de prueba</span>{muestras.map((m) => <button key={m.nombre} disabled={cerrandoVoz} onClick={() => addSample(m)} title={m.nombre.replace(/-/g, ' ')}><img src={m.url} alt={m.nombre.replace(/-/g, ' ')} /></button>)}</div>
       {voz.error && <p className="voz-error" role="alert">{voz.error}</p>}
       <span className="sr-only" role="status">{cerrandoVoz ? 'Transcribiendo tu nota de voz' : ''}</span>
       <div className="composer">
@@ -1103,12 +1099,13 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   }
   const ultimo = s.chat_gerencia.at(-1)
   const sugerencias = !busy && ultimo?.sugerencias?.length ? ultimo.sugerencias : SUG_ROL[rol] || SUG
+  const protocolos = Number(s.warroom.tiles.find((t) => t.nombre === 'Protocolos pendientes').valor)
   const saludo = rol === 'ot'
-    ? `Hola. Tengo la bandeja, el EDP, el programa y los documentos. Hoy hay **${s.bandeja_total} cosas por revisar** y ${s.warroom.tiles.find((t) => t.nombre === 'Protocolos pendientes').valor} protocolos que retienen cobro. ¿Partimos por ahí?`
+    ? `Hola. Tengo la bandeja, el EDP, el programa y los documentos. Hoy hay **${s.bandeja_total} ${s.bandeja_total === 1 ? 'cosa' : 'cosas'} por revisar** y ${protocolos} ${protocolos === 1 ? 'protocolo que retiene' : 'protocolos que retienen'} cobro. ¿Partimos por ahí?`
     : `Hola. Tengo el avance, los costos, la seguridad, el EDP y el programa. Hoy destaco dos cosas: vamos **${k.dias_desfase_hoy} días detrás**, sobre todo por mecánica, y el EDP N° 3 puede salir el mismo día de corte por **${mm(s.edp.totales.neto)}**. ¿Por dónde partimos?`
   return (
-    <aside className={'ger-chat card' + (flotante ? ' flot' : '')} aria-label="Chat con la obra">
-      <div className="card-h"><h3>Pregúntale a la obra</h3>{flotante && <button className="btn icon sm" aria-label="Cerrar chat" onClick={onClose}><Icon n="x" s={16} /></button>}</div>
+    <aside className={'ger-chat card' + (flotante ? ' flot' : '')} aria-label="Chat con Rito">
+      <div className="card-h"><h3 className="chat-rito"><img src={RITO_LOGO} alt="" />Pregúntale a Rito</h3>{flotante && <button className="btn icon sm" aria-label="Cerrar chat" onClick={onClose}><Icon n="x" s={16} /></button>}</div>
       <div className="gchat">
         {s.chat_gerencia.length === 0 && !live && <div className="gmsg assistant"><Md text={saludo} /></div>}
         {s.chat_gerencia.map((m, i) => <div key={i} className={'gmsg ' + m.role}>{m.role === 'user' ? <>
@@ -1140,7 +1137,7 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
 }
 function ChatFlotante({ rol }) {
   const [open, setOpen] = useState(false)
-  return open ? <ChatObra rol={rol} flotante onClose={() => setOpen(false)} /> : <button className="fab" onClick={() => setOpen(true)}><Icon n="spark" s={18} /> Pregúntale a la obra</button>
+  return open ? <ChatObra rol={rol} flotante onClose={() => setOpen(false)} /> : <button className="fab" onClick={() => setOpen(true)}><img className="fab-rito" src={RITO_LOGO} alt="" />Pregúntale a Rito</button>
 }
 
 /* ============================================================ FICHA DEL PROYECTO */

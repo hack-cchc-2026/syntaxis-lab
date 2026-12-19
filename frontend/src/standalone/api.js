@@ -5,20 +5,9 @@ import { describirAdjuntos, prepararAdjuntos } from './adjuntos.js'
 import { aplicarParche, crearCanales, desempacar, empacar, instantanea, parche, pesoDe } from './vivo.js'
 import { FICHA, ORGANIGRAMA, SUPERVISORES, DISCIPLINA, warRoom, dotacion } from './obra.js'
 import { bmpEstandar, PBC, actividadesDesdePlan, stepsDesdeActividad, xerExport, xerParse, NUEVAS_REV_C, trisemanal, CONTRATO, addDays as addD } from './plan.js'
-import vigas from '../../../samples/vigas-eje-b-izadas.jpg'
-import borrosa from '../../../samples/foto-borrosa.jpg'
-import protocolo from '../../../samples/protocolo-torque-iwp-211.jpg'
-import bomba from '../../../samples/bomba-bp-03-posicionada.jpg'
-import { REPORTES, FOTOS_TERRENO } from './reportes.js'
+import { REPORTES } from './reportes.js'
 
 const D = SEED
-const MUESTRAS = [
-  { nombre: 'bomba-bp-03-posicionada', url: bomba },
-  { nombre: 'foto-borrosa', url: borrosa },
-  { nombre: 'protocolo-torque-iwp-211', url: protocolo },
-  { nombre: 'vigas-eje-b-izadas', url: vigas },
-  ...FOTOS_TERRENO,
-]
 const UMBRAL_CONFIANZA = 0.8
 const CONFIANZA_SIN_FOTO = 0.7 // un reporte sin foto ni documento nunca se valida solo
 const UMBRAL_MONTO = 60_000_000
@@ -706,7 +695,6 @@ const routes = {
     log('Agente de control de gestión', 'Analizó un escenario qué pasaría si')
     return { texto: txt }
   },
-  'GET /api/muestras': () => MUESTRAS,
   'POST /api/settings': async (b) => {
     if (MODE.server) {
       const r = await ORIG(`${API}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
@@ -962,7 +950,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
       const history = S.chat_gerencia.slice(-8).map((m) => ({ role: m.role, content: m.texto || m.audio?.texto || '(mensaje con adjuntos)' }))
       emit({ type: 'step', text: 'Rito está pensando la respuesta' })
       let shown = ''
-      ;[txt, meta] = await ask(`Eres el agente de control de gestión de la oficina de proyecto y conversas con ${rol === 'gerencia' ? 'la gerencia: prioriza plazo, costo, caja y riesgos' : 'oficina técnica: prioriza lo que hay que validar, documentos, restricciones del programa y el EDP'}. Responde usando solo los datos entregados y di de dónde sale cada cifra. Formato: Markdown breve (una frase de conclusión en negrita, luego viñetas o una tabla pequeña si ayuda). Sé proactivo: termina con una recomendación concreta. Al final agrega una línea que empiece con "SIGUIENTES:" y 3 preguntas de seguimiento separadas por " | ". ${ESTILO}\n\nDatos del proyecto:\n${JSON.stringify(ctx)}`,
+      ;[txt, meta] = await ask(`Eres Rito, el agente de control de gestión de la oficina de proyecto, y conversas con ${rol === 'gerencia' ? 'la gerencia: prioriza plazo, costo, caja y riesgos' : 'oficina técnica: prioriza lo que hay que validar, documentos, restricciones del programa y el EDP'}. Responde usando solo los datos entregados y di de dónde sale cada cifra. Formato: Markdown breve (una frase de conclusión en negrita, luego viñetas o una tabla pequeña si ayuda). Sé proactivo: termina con una recomendación concreta. Al final agrega una línea que empiece con "SIGUIENTES:" y 3 preguntas de seguimiento separadas por " | ". ${ESTILO}\n\nDatos del proyecto:\n${JSON.stringify(ctx)}`,
         [pregunta, describirAdjuntos(adj)].filter(Boolean).join('\n\n'), { history, images: adj.imagenes.map((i) => i.blob), documentos: adj.documentos, emit: (ev) => { shown = ev.text.split('SIGUIENTES:')[0]; emit({ type: 'delta', text: shown }) } })
       const [cuerpo, sig] = txt.split('SIGUIENTES:')
       txt = cuerpo.trim(); sugerencias = (sig || '').split('|').map((x) => x.trim()).filter(Boolean).slice(0, 3)
@@ -989,7 +977,7 @@ ${describirAdjuntos(adj) || 'Sin adjuntos.'}`, { schema: SCHEMA_EV, images: adj.
 
 // ---------------------------------------------------------------- en vivo entre dispositivos
 const SALA = new URLSearchParams(window.location?.search || '').get('sala') || 'obra-demo'
-const NO_DIFUNDIR = /^\/api\/(settings|state|muestras)/
+const NO_DIFUNDIR = /^\/api\/(settings|state)/
 const MAX_REALTIME = 240000 // Supabase Realtime acepta mensajes de hasta 256 KB
 let VIVO = null, respondiendo = null, alDia = false
 const capatazDe = (chat) => { const [c, t] = String(chat).split('-'); return D.CUADRILLAS.find((x) => x.id === c)?.turnos.find((x) => x.id === t)?.capataz || 'Un capataz' }

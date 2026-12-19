@@ -10,18 +10,6 @@ import piping from '../../../samples/terreno/piping-agua-proceso-rack.jpg'
 import bandejas from '../../../samples/terreno/bandejas-electricas-chancado.jpg'
 import grating from '../../../samples/terreno/grating-barandas-plataforma.jpg'
 
-export const FOTOS_TERRENO = [
-  { nombre: 'vigas-eje-b-montaje', url: vigas },
-  { nombre: 'prearmado-arriostramientos-eje-c', url: prearmado },
-  { nombre: 'chancador-ch201-montaje-base', url: chancador },
-  { nombre: 'correa-cv101-polines', url: correa },
-  { nombre: 'bombas-pulpa-bp01-bp04', url: bombas },
-  { nombre: 'piping-agua-proceso-rack', url: piping },
-  { nombre: 'bandejas-electricas-chancado', url: bandejas },
-  { nombre: 'grating-barandas-plataforma', url: grating },
-  { nombre: 'columnas-eje-a-terminadas', url: columnas },
-]
-
 // chat: cuadrilla-turno; step: tarea; de/a: avance antes y después; estado: validada o pendiente (queda en la bandeja de OT)
 export const REPORTES = [
   { chat: 'C1-D', fecha: '2026-10-26', hora: '16:40', foto: columnas, step: 'IWP-111-S3', de: 0.8, a: 1, enChat: false,
