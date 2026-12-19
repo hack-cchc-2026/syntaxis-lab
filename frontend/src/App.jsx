@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import Md from './Md.jsx'
 import Bim from './Bim.jsx'
 import OrgBalkan from './OrgBalkan.jsx'
@@ -123,10 +123,10 @@ const ROLES = [
 ]
 
 const GUIA = [
-  ['capataz', 'Reporta el avance de las vigas del eje B', 'Saca o adjunta una foto, o escribe que terminaste.'],
+  ['capataz', 'Reporta las luminarias del techo', 'Como Ana Muñoz (piping y eléctrico): saca una foto y escribe que terminaste.'],
   ['capataz', 'Di que no pudiste avanzar por lluvia', 'El agente registra la causa y te propone otra tarea.'],
-  ['ot', 'Revisa la bandeja y el EDP con IA', 'Valida lo pendiente y pide el protocolo que falta.'],
-  ['mandante', 'Aprueba, observa y descarga el PDF', 'Cada decisión queda trazada por partida.'],
+  ['ot', 'Mira cómo se libera el EDP', 'Con el avance físico listo, descarga el .zip con el PDF y la documentación.'],
+  ['mandante', 'Aprueba, observa y descarga la carpeta', 'Cada decisión queda trazada por partida.'],
   ['plan', 'Importa la nueva revisión del programa', 'Las actividades de P6 se bajan solas a steps con la BMP.'],
   ['gerencia', 'Pregunta cuánto facturamos', 'La respuesta llega en vivo y dice de dónde sale cada cifra.'],
 ]
@@ -264,8 +264,8 @@ function Capataz() {
   const { s } = useApp()
   const [key, setKey] = useState('C1-D')
   const [draft, setDraft] = useState('')
-  const [enfocado, setEnfocado] = useState(() => localStorage.getItem(CLAVE_ENFOCADO) === '1')
-  useEffect(() => { localStorage.setItem(CLAVE_ENFOCADO, enfocado ? '1' : '0') }, [enfocado])
+  const [enfocado, setEnfocado] = useState(() => { try { return localStorage.getItem(CLAVE_ENFOCADO) === '1' } catch { return false } })
+  useEffect(() => { try { localStorage.setItem(CLAVE_ENFOCADO, enfocado ? '1' : '0') } catch { /* modo privado o sin almacenamiento */ } }, [enfocado])
   const vista = useRef(null)
   // Al enfocar, la pantalla baja hasta el chat (la guía de la demo queda arriba)
   const alternar = () => { if (!enfocado) requestAnimationFrame(() => vista.current?.scrollIntoView({ block: 'start' })); setEnfocado(!enfocado) }
@@ -516,6 +516,7 @@ function ValidacionEdp() {
         {porPedir > 0 && <button className="btn primary" onClick={() => run(() => post('/api/edp/pedir-todos'))}>Pedir {porPedir} {porPedir === 1 ? 'documento' : 'documentos'} a las cuadrillas</button>}
       </div>
       <p className="muted">El código revisa cada partida antes de firmar: valores, respaldo en terreno y documentos que exige la BMP. Se actualiza en vivo con lo que mandan los capataces.</p>
+      <EstadoEmision />
       <div className="val-res">
         <div className="lista"><b>{r.listas}</b><span>partidas listas</span><small>{mm(r.monto_listo)}</small></div>
         <div className="observada"><b>{r.observadas}</b><span>observadas</span><small>{mm(r.monto_observado)}</small></div>
@@ -653,7 +654,7 @@ function Oficina() {
           {a && <div className="ai-note"><Md text={a.resumen} /><Meta meta={a.meta} /></div>}
           <div className="stackbtn">
             <button className="btn primary" onClick={() => runAgent('El agente financiero está revisando el EDP', '/api/edp/generar')}><Icon n="spark" s={16} /> {a ? 'Volver a revisar con IA' : 'Revisar con IA'}</button>
-            <PdfButton />
+            <DescargaEdp />
           </div>
         </div>
         <div className="card">
@@ -670,18 +671,76 @@ function Oficina() {
   )
 }
 
-function PdfButton({ primary }) {
+// La carpeta del EDP (PDF + documentación) solo se descarga cuando la validación no tiene bloqueos
+const faltaAvance = (r) => r.avance_faltante.map((a) => a.nombre.split(', ')[0].toLowerCase())
+function motivoCorto(r) {
+  if (r.avance_faltante.length) return `falta avance físico en ${faltaAvance(r).join(', ')}`
+  return r.bloqueadas ? `${r.bloqueadas} ${r.bloqueadas === 1 ? 'partida bloqueada' : 'partidas bloqueadas'}` : 'hay controles bloqueados'
+}
+
+function DescargaEdp({ primary, compacto }) {
   const { s } = useApp()
+  const r = s.validacion.resumen
+  const id = useId()
   const [m, setM] = useState('')
+  const [armando, setArmando] = useState(false)
+  const base = `EDP-${s.edp.numero}-${s.proyecto.codigo}`
+  const bajar = (zip) => async () => {
+    setM('')
+    setArmando(true)
+    try {
+      if (zip) {
+        const { edpZip } = await import('./edpZip.js')
+        await descargar(await edpZip(s), `${base}.zip`)
+        setM('Carpeta del EDP descargada: PDF y documentación.')
+      } else {
+        await descargar(await edpPdf(s), `${base}.pdf`)
+        setM('PDF listo.')
+      }
+    } catch (e) {
+      setM(e?.code === 'declined' ? 'Descarga cancelada.' : 'No se pudo descargar en esta vista.')
+    } finally {
+      setArmando(false)
+    }
+  }
+  const bloqueado = !r.emitible || armando
   return (
     <>
-      <button className={'btn' + (primary ? ' primary' : '')} onClick={async () => {
-        setM('')
-        try { await descargar(await edpPdf(s), `EDP-${s.edp.numero}-${s.proyecto.codigo}.pdf`); setM('PDF listo.') }
-        catch (e) { setM(e?.code === 'declined' ? 'Descarga cancelada.' : 'No se pudo descargar en esta vista.') }
-      }}><Icon n="down" s={16} /> Descargar PDF del EDP</button>
-      {m && <small className="muted">{m}</small>}
+      <button className={'btn' + (primary ? ' primary' : '')} disabled={bloqueado} aria-describedby={!r.emitible ? id : undefined} onClick={bajar(true)}>
+        <Icon n="down" s={16} /> {armando ? 'Armando la carpeta…' : 'Descargar EDP y documentación (.zip)'}
+      </button>
+      {!compacto && <button className="link" disabled={bloqueado} onClick={bajar(false)}>Solo el PDF del EDP</button>}
+      {!r.emitible && <small id={id} className="muted">Aún no se puede emitir: {motivoCorto(r)}.</small>}
+      {m && <small className="muted" role="status">{m}</small>}
     </>
+  )
+}
+
+function EstadoEmision() {
+  const { s } = useApp()
+  const v = s.validacion, r = v.resumen
+  const docsOk = r.documentos_faltantes === 0 && v.cumplimiento.every((d) => d.estado === 'ok')
+  if (r.emitible)
+    return (
+      <div className="val-emision ok" role="status">
+        <Icon n="check" s={20} />
+        <div><b>EDP listo para emitir.</b><span>Avance validado y documentación completa: descarga la carpeta para el mandante.</span></div>
+        <DescargaEdp primary compacto />
+      </div>
+    )
+  return (
+    <div className="val-emision bloq" role="status">
+      <Icon n="alert" s={20} />
+      {r.avance_faltante.length ? (
+        <div>
+          <b>Falta avance físico para emitir el EDP.</b>
+          <ul>{r.avance_faltante.map((a) => <li key={a.step}>{a.nombre.split(', ')[0]} ({a.partida}): va en {pct(a.avance)}</li>)}</ul>
+          <span>{docsOk ? 'La documentación está completa. ' : ''}Apenas el capataz reporte el avance con Rito, el EDP se libera.</span>
+        </div>
+      ) : (
+        <div><b>El EDP aún no se puede emitir.</b><ul>{r.motivos.slice(0, 3).map((x) => <li key={x}>{x}</li>)}</ul></div>
+      )}
+    </div>
   )
 }
 
@@ -727,7 +786,7 @@ function Mandante() {
         <div className="doc-tot">
           <small className="muted">Neto a facturar</small><div className="neto">{mm(t.neto)}</div>
           <small className="muted">Aprobable hoy (bruto): {mm(t.aprobable_hoy)}</small>
-          <PdfButton primary />
+          <DescargaEdp primary />
         </div>
       </div>
       <div className="progress-rev"><Bar v={rev / (lineas.length || 1)} /><small className="muted">{rev} de {lineas.length} partidas revisadas. Puedes aprobar lo que está bien y facturar eso ya, sin devolver todo el EDP.</small></div>

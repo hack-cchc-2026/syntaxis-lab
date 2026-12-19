@@ -37,8 +37,8 @@ Para desarrollar el frontend con recarga: `npm run dev` en `frontend/` (puerto 5
 | Rol | Qué hace |
 |---|---|
 | Capataz | Chat con Rito, tipo WhatsApp, por cuadrilla y turno, con "Tareas de hoy", respuestas rápidas, fotos, adjuntos y notas de voz. Foto + frase: Rito marca la tarea y sube el avance (sin mostrar montos). Si dice que no pudo avanzar (lluvia, materiales, planos), registra la causa y **propone de inmediato 2 o 3 tareas alternativas** (bajo techo si es clima, o documentos pendientes que liberan cobros). Entrega de turno automática. |
-| Oficina técnica | Modelo BIM de ejemplo (three.js) enlazado al árbol AWP: al pasar por un CWA, CWP o IWP se aísla en 3D, coloreado por avance. Bandeja con lo único que necesita una persona: validar o rechazar avances, causas de no avance, alertas del agente financiero. EDP calculado (p × q con BMP, retención, anticipo, reajuste UF, retenciones por documentos), "Revisar con IA" y **PDF del EDP**. |
-| Mandante | El EDP como documento, partida por partida: aprobar, observar, pedir respaldo o rechazar. Descarga del PDF. |
+| Oficina técnica | Modelo BIM de ejemplo (three.js) enlazado al árbol AWP: al pasar por un CWA, CWP o IWP se aísla en 3D, coloreado por avance. Bandeja con lo único que necesita una persona: validar o rechazar avances, causas de no avance, alertas del agente financiero. EDP calculado (p × q con BMP, retención, anticipo, reajuste UF, retenciones por documentos), "Revisar con IA" y **carpeta del EDP en .zip** (PDF del EDP con su índice, documentos que exige la BMP, documentos de cumplimiento y fotos de terreno), que se habilita solo cuando la validación no tiene bloqueos. |
+| Mandante | El EDP como documento, partida por partida: aprobar, observar, pedir respaldo o rechazar. Descarga de la carpeta del EDP (.zip) o solo del PDF. |
 | Planificación | Programa Primavera P6 (PBC) a nivel 4, una actividad por IWP, bajado a steps con las sub-etapas de la BMP (SUM/PRE/CON/ENT, % físico y % pago). Importa un `.xer` (trae uno de ejemplo), muestra nuevas actividades y cambios de fecha y los aplica; exporta el `.xer` con los cambios. Programa trisemanal con restricciones y PPC, revisado por IA. Tareas nuevas desde el sistema o desde el chat del capataz, con aprobación de oficina técnica; quedan fuera del PBC hasta que el mandante las autorice. BMP estándar y contrato ficticio. |
 | Ficha del proyecto (clic en el nombre arriba) | Datos del contrato, dirección y ubicación, plano esquemático de la faena, dotación por cuadrilla y turno e indirectos, organigrama de terreno. |
 | War room | Indicadores de plazo (avance, SPI, término proyectado, PPC), costo (CPI, EAC, factor de rendimiento), recursos, seguridad (IF, IG, días sin accidentes), calidad, ingeniería y comercial, con estado y tendencias semanales. |
@@ -50,10 +50,12 @@ Regla de diseño: **el LLM interpreta, el código calcula.** Ningún monto sale 
 
 ## Guion sugerido de demo (5 pasos, está en la misma pantalla)
 
-1. Capataz: elige la foto de las vigas y escribe "listas las vigas del eje B izadas".
+La semilla trae toda la documentación completa; lo único que frena el EDP es el avance físico de una tarea simple: la instalación de luminarias de techo de la sala eléctrica (partida EL-02, se paga como hito).
+
+1. Capataz: elige a Ana Muñoz (piping y eléctrico), saca una foto de las luminarias y escribe "terminamos la instalación de luminarias del techo". Rito la marca al 100%.
 2. Escribe "No pudimos avanzar hoy por lluvia": el agente registra la causa y propone tareas; elige una.
-3. Oficina técnica: revisa la bandeja y "Revisar con IA" el EDP; pide el protocolo faltante.
-4. Mandante: aprueba, observa una partida y descarga el PDF.
+3. Oficina técnica: la validación del EDP pasa de "Falta avance físico" a "EDP listo para emitir"; descarga la carpeta (.zip) con el PDF y la documentación.
+4. Mandante: aprueba, observa una partida y descarga la carpeta del EDP.
 5. Gerencia: "¿Cuánto facturamos este mes y cuánto ahorramos en factoring?".
 
 El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
@@ -94,7 +96,7 @@ Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci
 ## Estructura
 
 - `frontend/src/standalone/api.js`: lógica de la demo (agentes, prompts, motor AWP, curva S, EDP) que corre en el navegador.
-- `frontend/src/App.jsx`, `styles.css`, `lib.js` (PDF con jsPDF, streaming), `Md.jsx`: interfaz React.
+- `frontend/src/App.jsx`, `styles.css`, `lib.js` (PDF con jsPDF, streaming), `edpZip.js` (carpeta del EDP en .zip con documentos sintéticos), `Md.jsx`: interfaz React.
 - `design/tokens.json` → `design/build/theme.css` (con `node scripts/tokens.mjs`) y `frontend/src/index.css`: tokens de diseño y Tailwind.
 - `design/avatar/`: fuentes del avatar Rito (poses en alta resolución e ícono Android).
 - `docs/`: PRD, SRS y decisiones de arquitectura (`docs/adr/`). `openspec/`: changes de la metodología SDD.
