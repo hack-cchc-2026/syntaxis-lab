@@ -1,9 +1,10 @@
 import type { Me } from '@syntaxis/shared'
-import { Database, FileSpreadsheet, House, LoaderCircle, LogOut, Ruler } from 'lucide-react'
+import { Database, FileSpreadsheet, HardHat, House, LoaderCircle, LogOut, Ruler } from 'lucide-react'
 import { type ReactNode, useEffect, useId } from 'react'
 
 import { EditorBmp } from '../bmp/EditorBmp'
 import { PantallaEdp } from '../edp/PantallaEdp'
+import { PantallaTurno } from '../terreno/PantallaTurno'
 import { puede } from '../lib/permisos'
 import { href, useRuta } from '../lib/ruta'
 import { PantallaMantenedores } from '../maestros/PantallaMantenedores'
@@ -23,6 +24,8 @@ interface Seccion {
   titulo: string
   icono: ReactNode
   visible: boolean
+  /** Pantalla que muestra, si no se deduce del id (Mi turno es la portada del capataz). */
+  pantalla?: 'turno'
 }
 
 // App shell: encabezado con proyecto y sesión, navegación según los permisos de /me y la
@@ -34,9 +37,23 @@ export function Shell({ me, cambiando, onCambiarProyecto, onCerrarSesion }: Prop
   const soloCapataz = me.roles.length > 0 && me.roles.every((r) => r === 'capataz')
   const marca = soloCapataz ? 'Rito · Obra' : 'EDP 0 HH'
   const proyectoId = me.proyecto_activo
+  // El capataz entra directo a informar: su portada es Mi turno y no tiene otra "Inicio".
+  const portadaTurno = soloCapataz && puede(me, 'reportes', 'crear')
 
   const secciones: Seccion[] = [
-    { id: '', titulo: 'Inicio', icono: <House aria-hidden className="size-4" />, visible: true },
+    {
+      id: '',
+      titulo: 'Inicio',
+      icono: <House aria-hidden className="size-4" />,
+      visible: !portadaTurno,
+    },
+    {
+      id: portadaTurno ? '' : 'turno',
+      pantalla: 'turno',
+      titulo: 'Mi turno',
+      icono: <HardHat aria-hidden className="size-4" />,
+      visible: puede(me, 'reportes', 'crear'),
+    },
     {
       id: 'mantenedores',
       titulo: 'Mantenedores',
@@ -62,7 +79,7 @@ export function Shell({ me, cambiando, onCambiarProyecto, onCerrarSesion }: Prop
   const noDisponible = seccion !== '' && !actual
 
   useEffect(() => {
-    document.title = actual && actual.id ? `${actual.titulo} · ${marca}` : marca
+    document.title = actual && (actual.id || actual.pantalla) ? `${actual.titulo} · ${marca}` : marca
   }, [actual, marca])
 
   let contenido: ReactNode
@@ -79,6 +96,8 @@ export function Shell({ me, cambiando, onCambiarProyecto, onCerrarSesion }: Prop
         Esta sección no está disponible para tu rol.
       </Aviso>
     )
+  } else if (proyectoId && actual?.pantalla === 'turno') {
+    contenido = <PantallaTurno key={proyectoId} proyectoId={proyectoId} />
   } else if (!proyectoId || !actual || actual.id === '') {
     contenido = <Inicio me={me} />
   } else if (actual.id === 'edp') {
@@ -142,7 +161,10 @@ export function Shell({ me, cambiando, onCambiarProyecto, onCerrarSesion }: Prop
       </header>
 
       <div className="flex flex-1 flex-col md:flex-row">
-        <nav aria-label="Secciones" className="border-b border-nav-line bg-nav md:w-56 md:shrink-0 md:border-r md:border-b-0">
+        <nav
+          aria-label="Secciones"
+          className="border-b border-nav-line bg-nav md:w-56 md:shrink-0 md:border-r md:border-b-0"
+        >
           <ul className="flex gap-1 overflow-x-auto p-2 md:flex-col">
             {secciones
               .filter((s) => s.visible)
@@ -154,7 +176,9 @@ export function Shell({ me, cambiando, onCambiarProyecto, onCerrarSesion }: Prop
                       href={href(`/${s.id}`)}
                       aria-current={activa ? 'page' : undefined}
                       className={`flex min-h-11 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-inverse md:min-h-9 ${
-                        activa ? 'bg-nav-2 font-medium text-nav-ink' : 'text-nav-ink-2 hover:bg-nav-2 hover:text-nav-ink'
+                        activa
+                          ? 'bg-nav-2 font-medium text-nav-ink'
+                          : 'text-nav-ink-2 hover:bg-nav-2 hover:text-nav-ink'
                       }`}
                     >
                       {s.icono}
