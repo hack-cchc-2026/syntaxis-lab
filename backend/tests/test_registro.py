@@ -67,6 +67,31 @@ def test_invitacion_vigente_crea_persona_y_perfil(cliente, firmar, db, roles, pr
     )
 
 
+def test_invitaciones_repetidas_dan_un_solo_perfil(cliente, firmar, db, roles, proyectos) -> None:
+    repetidas = [
+        Invitacion(
+            correo="doble@pcs.example",
+            nombre="Invitada dos veces",
+            proyecto_id=proyectos["PCS"].id,
+            rol_id=roles["lectura"].id,
+            vence_en=datetime.now(UTC) + timedelta(days=3),
+        )
+        for _ in range(2)
+    ]
+    db.add_all(repetidas)
+    db.flush()
+
+    respuesta = cliente.get("/me", headers=auth(firmar(email="doble@pcs.example")))
+
+    assert respuesta.status_code == 200
+    persona = db.scalar(select(Persona).where(Persona.correo == "doble@pcs.example"))
+    assert persona is not None
+    assert len(db.scalars(select(Perfil).where(Perfil.persona_id == persona.id)).all()) == 1
+    for invitacion in repetidas:
+        db.refresh(invitacion)
+        assert invitacion.aceptada_en is not None
+
+
 def test_invitacion_vencida_no_sirve(cliente, firmar, db, roles, proyectos) -> None:
     db.add(
         Invitacion(

@@ -74,14 +74,11 @@ def _primer_ingreso(db: Session, auth_uid: uuid.UUID, correo: str) -> Persona | 
     persona = Persona(nombre=invitaciones[0].nombre, correo=correo, auth_uid=auth_uid)
     db.add(persona)
     db.flush()
+    # Dos invitaciones al mismo proyecto y rol dan un solo perfil.
+    perfiles = {(i.proyecto_id, i.rol_id) for i in invitaciones}
+    for proyecto_id, rol_id in sorted(perfiles):
+        db.add(Perfil(persona_id=persona.id, proyecto_id=proyecto_id, rol_id=rol_id))
     for invitacion in invitaciones:
-        db.add(
-            Perfil(
-                persona_id=persona.id,
-                proyecto_id=invitacion.proyecto_id,
-                rol_id=invitacion.rol_id,
-            )
-        )
         invitacion.aceptada_en = ahora
     db.add(
         Auditoria(
