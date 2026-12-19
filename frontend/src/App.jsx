@@ -1099,12 +1099,13 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   }
   const ultimo = s.chat_gerencia.at(-1)
   const sugerencias = !busy && ultimo?.sugerencias?.length ? ultimo.sugerencias : SUG_ROL[rol] || SUG
+  const protocolos = Number(s.warroom.tiles.find((t) => t.nombre === 'Protocolos pendientes').valor)
   const saludo = rol === 'ot'
-    ? `Hola. Tengo la bandeja, el EDP, el programa y los documentos. Hoy hay **${s.bandeja_total} cosas por revisar** y ${s.warroom.tiles.find((t) => t.nombre === 'Protocolos pendientes').valor} protocolos que retienen cobro. ¿Partimos por ahí?`
+    ? `Hola. Tengo la bandeja, el EDP, el programa y los documentos. Hoy hay **${s.bandeja_total} ${s.bandeja_total === 1 ? 'cosa' : 'cosas'} por revisar** y ${protocolos} ${protocolos === 1 ? 'protocolo que retiene' : 'protocolos que retienen'} cobro. ¿Partimos por ahí?`
     : `Hola. Tengo el avance, los costos, la seguridad, el EDP y el programa. Hoy destaco dos cosas: vamos **${k.dias_desfase_hoy} días detrás**, sobre todo por mecánica, y el EDP N° 3 puede salir el mismo día de corte por **${mm(s.edp.totales.neto)}**. ¿Por dónde partimos?`
   return (
-    <aside className={'ger-chat card' + (flotante ? ' flot' : '')} aria-label="Chat con la obra">
-      <div className="card-h"><h3>Pregúntale a la obra</h3>{flotante && <button className="btn icon sm" aria-label="Cerrar chat" onClick={onClose}><Icon n="x" s={16} /></button>}</div>
+    <aside className={'ger-chat card' + (flotante ? ' flot' : '')} aria-label="Chat con Rito">
+      <div className="card-h"><h3 className="chat-rito"><img src={RITO_LOGO} alt="" />Pregúntale a Rito</h3>{flotante && <button className="btn icon sm" aria-label="Cerrar chat" onClick={onClose}><Icon n="x" s={16} /></button>}</div>
       <div className="gchat">
         {s.chat_gerencia.length === 0 && !live && <div className="gmsg assistant"><Md text={saludo} /></div>}
         {s.chat_gerencia.map((m, i) => <div key={i} className={'gmsg ' + m.role}>{m.role === 'user' ? <>
@@ -1136,7 +1137,7 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
 }
 function ChatFlotante({ rol }) {
   const [open, setOpen] = useState(false)
-  return open ? <ChatObra rol={rol} flotante onClose={() => setOpen(false)} /> : <button className="fab" onClick={() => setOpen(true)}><Icon n="spark" s={18} /> Pregúntale a la obra</button>
+  return open ? <ChatObra rol={rol} flotante onClose={() => setOpen(false)} /> : <button className="fab" onClick={() => setOpen(true)}><img className="fab-rito" src={RITO_LOGO} alt="" />Pregúntale a Rito</button>
 }
 
 /* ============================================================ FICHA DEL PROYECTO */
