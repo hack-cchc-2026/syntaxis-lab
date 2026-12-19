@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.db import engine
+from app.routers import me
 
 
 def create_app() -> FastAPI:
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=503, content={"estado": "sin_base_de_datos"})
         return {"estado": "ok"}
 
+    app.include_router(me.router)
     return app
 
 
