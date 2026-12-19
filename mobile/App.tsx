@@ -34,9 +34,10 @@ export default function App() {
 
   return (
     <View className="flex-1 justify-center bg-canvas p-6">
-      <Text className="font-condensed-bold text-3xl text-ink">EDP 0 HH</Text>
+      {/* El capataz no ve estados de pago: el nombre visible de la app no dice "EDP". */}
+      <Text className="font-condensed-bold text-3xl text-ink">Rito</Text>
       <Text className="mt-2 font-sans text-base text-ink-2">
-        Base de la app del capataz lista. Aquí vas a informar el avance de tu cuadrilla.
+        Tu amigo de obra. Aquí vas a informar el avance de tu cuadrilla.
       </Text>
       <Text className="mt-4 font-mono text-base text-ink-3">IWP-214 · Turno día</Text>
       <StatusBar style="dark" />
