@@ -60,7 +60,13 @@ La semilla trae toda la documentación completa; lo único que frena el EDP es e
 
 El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
 
-Avisos al supervisor: en la web, el botón **Activar avisos** de la barra lateral hace que suene, vibre y llegue una notificación cada vez que entra algo a la bandeja de oficina técnica (el navegador pide permiso la primera vez). La pestaña también muestra cuántas cosas hay por revisar.
+Avisos al supervisor: en la web, el botón **Activar avisos** de la barra lateral hace que suene, vibre y llegue una notificación cada vez que entra algo a la bandeja de oficina técnica (el navegador pide permiso la primera vez). La pestaña también muestra cuántas cosas hay por revisar. Tras recargar la página hay que volver a tocarlo para que suene.
+
+Oficina técnica en pestañas: **Por revisar** (primero los avances por validar, luego lo que devolvió u observó el mandante, documentos sin respuesta, tareas sin avance, tareas nuevas y alertas), **Validación del EDP**, **Mandante** y **Avance y BIM**.
+
+Lo que dice el mandante: cuando pide más respaldo o rechaza una partida, queda en la bandeja de oficina técnica, que decide: se lo pide al capataz (Rito le escribe y hace seguimiento) o lo resuelve y reenvía la partida con su respuesta. Cada comentario del mandante, también una aprobación con observación, queda como lección en la pestaña **Mandante**; el agente financiero la usa al revisar el EDP y avisa antes del corte.
+
+Fotos en el BIM: cada foto que manda un capataz queda en el IWP de su tarea. En **Avance y BIM** los IWP con fotos llevan un ícono de cámara en el árbol y un alfiler en el modelo; al hacer clic en uno se ven sus fotos.
 
 ### Demo 2: faltan documentos
 

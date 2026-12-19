@@ -42,8 +42,9 @@ export async function avisarCapataz({ titulo, cuerpo, chat }) {
 // bandeja. El navegador exige un toque para dar permiso y para poder sonar, por eso se activan con un botón.
 let audio = null
 const hayNotificaciones = () => typeof Notification !== 'undefined'
-export const avisosSupervisorActivos = () =>
-  Boolean(audio) || (hayNotificaciones() && Notification.permission === 'granted')
+// Activos = el sonido quedó armado con un toque en esta página. Tras recargar hay que tocar de nuevo para que suene,
+// aunque el permiso de notificaciones siga dado
+export const avisosSupervisorActivos = () => Boolean(audio) && audio.state === 'running'
 export async function activarAvisosSupervisor() {
   try {
     audio ||= new (window.AudioContext || window.webkitAudioContext)()
