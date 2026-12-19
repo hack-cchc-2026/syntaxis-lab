@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.acceso import ContextoAcceso, requiere
 from app.db import get_db
 from app.edp.armado import ErrorArmado, armar_edp, decidir_linea, enviar_edp, validar_en_lote
-from app.edp.pdf import generar_pdf
+from app.edp.pdf import PdfNoDisponible, generar_pdf
 from app.maestros.crud import auditar
 from app.maestros.tipos import Numero
 from app.models import Accion, Contrato, Edp, EdpLinea, EstadoEdp
@@ -268,8 +268,12 @@ def pdf(
     if edp is None or contrato is None or not _visible(ctx, contrato, edp):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
     nombre = f"EDP-{edp.numero}{f'-rev{edp.revision}' if edp.revision else ''}-{contrato.codigo}"
+    try:
+        pdf = generar_pdf(db, edp)
+    except PdfNoDisponible as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from error
     return Response(
-        generar_pdf(db, edp),
+        pdf,
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="{_seguro(nombre)}.pdf"',

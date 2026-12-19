@@ -11,13 +11,13 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from weasyprint import HTML
-from weasyprint.urls import URLFetcher
 
 from app.config import get_settings
 from app.models import (
@@ -105,18 +105,40 @@ class Respaldo:
     fotos: list[Foto]
 
 
-class _SoloArchivosPropios(URLFetcher):
-    """El PDF solo lee sus fuentes, su CSS y las fotos de la carpeta de evidencia."""
+class PdfNoDisponible(RuntimeError):
+    """WeasyPrint no puede cargar Pango en este equipo (típico en Windows sin GTK)."""
 
-    def __init__(self, permitidas: list[Path]) -> None:
-        super().__init__(allowed_protocols={"file"})
-        self._permitidas = [p.resolve() for p in permitidas]
 
-    def fetch(self, url, headers=None):  # noqa: ANN001, ANN201 (firma de WeasyPrint)
-        ruta = Path(url.removeprefix("file://").split("?")[0]).resolve()
-        if not any(ruta.is_relative_to(p) for p in self._permitidas):
-            raise ValueError(f"Recurso no permitido en el PDF: {url}")
-        return super().fetch(url, headers)
+def _weasyprint():  # noqa: ANN202
+    """Se importa al generar el PDF: sin Pango la API arranca igual y solo falla el PDF."""
+    try:
+        import weasyprint
+        import weasyprint.urls
+    except OSError as error:
+        raise PdfNoDisponible(
+            "Este equipo no tiene las librerías Pango que necesita el PDF (WeasyPrint)."
+        ) from error
+    return weasyprint
+
+
+def _ruta_de(url: str) -> Path:
+    """Ruta local de una URL file://, también con unidad de Windows (file:///R:/...)."""
+    return Path(url2pathname(urlsplit(url).path)).resolve()
+
+
+def lector_seguro(permitidas: list[Path]):  # noqa: ANN201
+    """URL fetcher de WeasyPrint que solo lee sus fuentes, su CSS y las fotos de evidencia."""
+    weasyprint = _weasyprint()
+    carpetas = [p.resolve() for p in permitidas]
+
+    class SoloArchivosPropios(weasyprint.urls.URLFetcher):
+        def fetch(self, url, headers=None):  # noqa: ANN001, ANN201 (firma de WeasyPrint)
+            ruta = _ruta_de(url)
+            if not any(ruta.is_relative_to(p) for p in carpetas):
+                raise ValueError(f"Recurso no permitido en el PDF: {url}")
+            return super().fetch(url, headers)
+
+    return SoloArchivosPropios(allowed_protocols={"file"})
 
 
 def _evidencia() -> Path:
@@ -202,10 +224,11 @@ def html_del_edp(db: Session, edp: Edp, ahora: datetime | None = None) -> str:
 
 
 def generar_pdf(db: Session, edp: Edp, ahora: datetime | None = None) -> bytes:
-    html = HTML(
+    lector = lector_seguro([CARPETA, _evidencia()])
+    html = _weasyprint().HTML(
         string=html_del_edp(db, edp, ahora),
         base_url=CARPETA.resolve().as_uri() + "/",
-        url_fetcher=_SoloArchivosPropios([CARPETA, _evidencia()]),
+        url_fetcher=lector,
     )
     # Con etiquetas: el texto alternativo y los encabezados de tabla llegan al lector de pantalla.
     return html.write_pdf(pdf_tags=True)

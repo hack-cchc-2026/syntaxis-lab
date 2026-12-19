@@ -53,6 +53,8 @@ pnpm dev:mobile                     # app con Expo Go (ver mobile/.env.example)
 
 O el backend en Docker, con Supabase ya levantado: `docker compose up --build`.
 
+El PDF del EDP usa WeasyPrint, que necesita Pango. En Linux: `apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`. En Windows, instala GTK con MSYS2 (`pacman -S mingw-w64-x86_64-pango`) y define `WEASYPRINT_DLL_DIRECTORIES=C:\msys64\mingw64\bin`, o usa el backend en Docker. Sin Pango la API funciona igual y solo la descarga del PDF responde 503.
+
 | Estructura | Contenido |
 |---|---|
 | `backend/` | FastAPI, SQLAlchemy y Alembic (`alembic/versions`) |
