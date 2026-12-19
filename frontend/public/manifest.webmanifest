@@ -1,0 +1,17 @@
+{
+  "name": "Rito: el estado de pago se arma solo",
+  "short_name": "Rito",
+  "description": "Rito, tu amigo de obra: reporta avances desde terreno y el estado de pago se arma solo.",
+  "lang": "es-CL",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F6F9",
+  "theme_color": "#0E1A2B",
+  "icons": [
+    { "src": "/icons/rito-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/rito-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/rito-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

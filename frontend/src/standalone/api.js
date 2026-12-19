@@ -183,12 +183,12 @@ function tareasHoy(steps, crew) {
 }
 function candidatasAlternativas(steps, crew, clima) {
   const ventana = stepsDeCuadrilla(steps, crew, 35).filter((s) => s.avance < 1 && lista(steps, s, bajoTecho(s) ? 0.5 : 1) && (!clima || bajoTecho(s)))
-  return ventana.map((s) => ({ step_id: s.id, nombre: s.nombre, bajo_techo: bajoTecho(s), valor_pendiente: Math.round((1 - s.avance) * valorStep(s)), hito_cobrable: PART[s.partida].pago === 'hito' }))
+  const orden = ventana.map((s) => ({ step_id: s.id, nombre: s.nombre, bajo_techo: bajoTecho(s), valor_pendiente: Math.round((1 - s.avance) * valorStep(s)), hito_cobrable: PART[s.partida].pago === 'hito' }))
     .sort((a, b) => b.valor_pendiente - a.valor_pendiente)
   // trabajo de oficina que libera cobros: tareas terminadas a las que les falta el documento exigido
   const docs = stepsDeCuadrilla(steps, crew, 60).filter((s) => s.avance >= 1 && docRequerido(s.evidencia_exigida) && !s.docs.includes(s.evidencia_exigida))
     .map((s) => ({ step_id: s.id, nombre: `Completar ${s.evidencia_exigida.toLowerCase()}: ${s.nombre}`, bajo_techo: true, documento: true, valor_pendiente: valorStep(s), hito_cobrable: true }))
-  return [...ventana.slice(0, 3), ...docs.slice(0, 2), ...ventana.slice(3)].slice(0, 6)
+  return [...orden.slice(0, 3), ...docs.slice(0, 2), ...orden.slice(3)].slice(0, 6)
 }
 
 // ---------------------------------------------------------------- Claude (cuenta de quien abre la página)
@@ -196,6 +196,8 @@ const SET = { model: 'claude-opus-5-5', effort: 'medium' }
 // Dos modos: en el artifact usa la cuenta de Claude de quien abre la página (sample);
 // con Docker usa el backend Python (/api/llm), que guarda la API key y hace streaming.
 const MODE = { server: false }
+// En la app Android (Capacitor) la web corre desde el teléfono y Claude se pide a la versión publicada en Vercel
+const API = import.meta.env.VITE_API_BASE || ''
 let ORIG = window.fetch.bind(window)
 let samplePromise = null
 const getSample = () => {
@@ -207,7 +209,7 @@ async function serverSample(input, opts) {
   const last = input[input.length - 1]
   const [system, user] = last.content.split('\n\n---\n\n')
   const images = await Promise.all((opts.images || []).map(blobB64))
-  const res = await ORIG('/api/llm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ system, user, history: input.slice(0, -1), images }) })
+  const res = await ORIG(`${API}/api/llm`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ system, user, history: input.slice(0, -1), images, model: SET.model, effort: SET.effort }) })
   if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.detail || `Error ${res.status}`) }
   const reader = res.body.getReader(), dec = new TextDecoder()
   let buf = '', done = null
@@ -278,7 +280,7 @@ Clasifica el mensaje:
 - "marcada": la evidencia calza claramente con UNA tarea de su lista. Estima el avance acumulado (0 a 1). Felicita breve y dile qué sigue.
 - "ambigua": calza con 2 o 3 tareas; entrega candidatos y pregunta cuál es.
 - "insuficiente": la evidencia no permite verificar el criterio (foto borrosa, no se ve, falta protocolo); pide exactamente lo que falta y por qué importa para cerrar la tarea.
-- "sin_avance": dice que no pudo avanzar o avanzó menos. Registra la causa (y si es imputable al mandante: falta de información, planos, permisos o cambios), lamenta el problema en una frase y PROPÓN DE INMEDIATO 2 o 3 tareas alternativas de la lista "alternativas_posibles" (si la causa es clima, solo las que se pueden hacer bajo techo), cada una con un motivo corto (por ejemplo, cierra un hito del mes o adelanta lo que viene). No esperes que te las pida.
+- "sin_avance": dice que no pudo avanzar o avanzó menos. Registra la causa (y si es imputable al mandante: falta de información, planos, permisos o cambios), lamenta el problema en una frase y PROPÓN DE INMEDIATO 2 o 3 tareas alternativas de la lista "alternativas_posibles" (si la causa es clima, solo las que se pueden hacer bajo techo), cada una con un motivo corto (por ejemplo, se puede hacer bajo techo o adelanta lo que viene). No esperes que te las pida.
 - "consulta": pregunta qué hacer o pide información; responde con sus tareas priorizadas en una lista corta.
 - "no_planificado": trabajo que no está en su plan (le pidieron algo adicional o una tarea nueva). Avisa que quedó como tarea nueva propuesta para oficina técnica, que le asigna la partida de la BMP y la aprueba, y que no la ejecute sin la orden.
 Reglas: solo usa ids de las listas entregadas. Si la imagen es el protocolo, acta o reporte que la tarea exige, marca es_documento_exigido. Las cuadrillas trabajan por turnos: considera la entrega del turno anterior y, si la tarea no está permitida en este turno, marca infringe_restriccion_turno y avisa que queda para el supervisor.
@@ -295,7 +297,7 @@ function ejecucionSimulada(texto, nimg, ctx, turno, alts) {
     const causa = /lluv|llov|viento|clima/.test(t) ? 'clima' : /material/.test(t) ? 'materiales' : /plano|informaci/.test(t) ? 'falta de información o plano' : /permiso|mandante/.test(t) ? 'permiso o mandante' : /equipo|grua|grúa/.test(t) ? 'equipos' : 'otra'
     const a = alts.slice(0, 3)
     return { ...base, resultado: 'sin_avance', causa, imputable_mandante: ['falta de información o plano', 'permiso o mandante'].includes(causa),
-      alternativas: a.map((x) => ({ step_id: x.step_id, motivo: x.documento ? 'Papeles que cierran una tarea que ya está hecha' : x.hito_cobrable ? 'Cierra un hito del mes' : x.bajo_techo ? 'Se puede hacer bajo techo' : 'Está lista para partir' })),
+      alternativas: a.map((x) => ({ step_id: x.step_id, motivo: x.documento ? 'Papeles que cierran una tarea que ya está hecha' : x.bajo_techo ? 'Se puede hacer bajo techo' : 'Está lista para partir' })),
       respuesta: `Entendido, quedó registrado como causa: **${causa}**. Para no perder el turno, te propongo una de estas tareas que están listas${causa === 'clima' ? ' y se pueden hacer con lluvia' : ''}:`,
       sugerencias: ['¿Qué materiales necesito?', 'Avísale al supervisor'] }
   }
@@ -470,7 +472,7 @@ const routes = {
       ficha: { ...FICHA, presupuesto: PRESUPUESTO, organigrama: organigrama(), dotacion: dotacion(D.CUADRILLAS) },
       warroom: warroomState(edp, PLAN_CACHE),
       chat_gerencia: S.chat_gerencia, bitacora: S.bitacora, umbral: { confianza: UMBRAL_CONFIANZA, monto: UMBRAL_MONTO },
-      settings: { standalone: !MODE.server, model: SET.model, effort: SET.effort, has_key: !!SET.has, key_source: SET.key_source,
+      settings: { standalone: !MODE.server, sin_estado: !!SET.sin_estado, model: SET.model, effort: SET.effort, has_key: !!SET.has, key_source: SET.key_source,
         esfuerzos: MODE.server ? ['low', 'medium', 'high', 'xhigh', 'max'] : ['low', 'medium', 'high'],
         modelos: [{ id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' }, { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', nombre: 'Claude Haiku 5.5' }] },
     }
@@ -578,9 +580,11 @@ const routes = {
   'GET /api/muestras': () => MUESTRAS,
   'POST /api/settings': async (b) => {
     if (MODE.server) {
-      const r = await ORIG('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
+      const r = await ORIG(`${API}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
       const j = await r.json(); if (!r.ok) throw new Error(j.detail || 'Error')
-      Object.assign(SET, { model: j.model, effort: j.effort, has: j.has_key, key_source: j.key_source }); return { ok: true, ...j }
+      Object.assign(SET, { model: j.model, effort: j.effort, has: j.has_key, key_source: j.key_source, sin_estado: !!j.sin_estado })
+      if (SET.sin_estado) try { localStorage.setItem('rito-ia', JSON.stringify({ model: SET.model, effort: SET.effort })) } catch { /* modo privado */ }
+      return { ok: true, ...j }
     }
     if (b.model) SET.model = b.model; if (b.effort) SET.effort = b.effort; return { ok: true, has_key: !!SET.has }
   },
@@ -610,7 +614,7 @@ Entrega del turno anterior: ${S.entregas[key] || '(no hay)'}
 Tareas abiertas de la cuadrilla:
 ${JSON.stringify(fmtSteps(ctx))}
 Alternativas posibles (listas para partir, ordenadas por prioridad):
-${JSON.stringify(alts.map(({ valor_pendiente, hito_cobrable, ...a }, i) => ({ ...a, prioridad: i + 1, hito_del_mes: hito_cobrable })))}
+${JSON.stringify(alts.map(({ valor_pendiente, hito_cobrable, ...a }, i) => ({ ...a, prioridad: i + 1 })))}
 
 Conversación reciente de este turno:
 ${hist || '(sin mensajes)'}
@@ -753,7 +757,7 @@ Fotos adjuntas: ${imgs.length}`, { schema: SCHEMA_EV, images: imgs.map((i) => i.
     let out, meta = null
     if (SET.has) {
       emit({ type: 'step', text: 'Claude está escribiendo un mensaje para cada nivel' })
-      ;[out, meta] = await ask(`Eres el agente de notificaciones de una obra. Cada mañana a las 7:30 mandas a cada nivel su resumen: gerencia (proyecto completo, impacto en pesos si el atraso se mantiene y una recomendación), jefe de terreno (avance por área y qué hacer hoy), y a cada capataz de cada turno (cuadrilla = id del turno, como "C1-D" o "C1-N") sus tareas y lo pendiente, respetando las restricciones por turno. A los capataces nunca les menciones montos, pesos ni el estado de pago: solo avance, tareas, evidencia y metas. Usa solo las cifras entregadas. Con lluvia en el pronóstico, propone adelantar tareas bajo techo o hitos del mes. Cada mensaje cabe en un WhatsApp (máximo 4 líneas), puede usar **negritas**. ${ESTILO}`, JSON.stringify(ctx), { schema, emit })
+      ;[out, meta] = await ask(`Eres el agente de notificaciones de una obra. Cada mañana a las 7:30 mandas a cada nivel su resumen: gerencia (proyecto completo, impacto en pesos si el atraso se mantiene y una recomendación), jefe de terreno (avance por área y qué hacer hoy), y a cada capataz de cada turno (cuadrilla = id del turno, como "C1-D" o "C1-N") sus tareas y lo pendiente, respetando las restricciones por turno. A los capataces nunca les menciones montos, pesos ni el estado de pago: solo avance, tareas, evidencia y metas. Usa solo las cifras entregadas. Con lluvia en el pronóstico, propone adelantar tareas bajo techo. Cada mensaje cabe en un WhatsApp (máximo 4 líneas), puede usar **negritas**. ${ESTILO}`, JSON.stringify(ctx), { schema, emit })
     } else {
       await pausa(500)
       const k = ctx.kpis
@@ -818,7 +822,9 @@ export async function install({ server = false } = {}) {
   const orig = (ORIG = window.fetch.bind(window))
   MODE.server = server
   if (server) {
-    try { const j = await (await orig('/api/settings')).json(); Object.assign(SET, { model: j.model, effort: j.effort, has: j.has_key, key_source: j.key_source }) } catch { /* sin backend */ }
+    try { const j = await (await orig(`${API}/api/settings`)).json(); Object.assign(SET, { model: j.model, effort: j.effort, has: j.has_key, key_source: j.key_source, sin_estado: !!j.sin_estado }) } catch { /* sin backend */ }
+    // Versión publicada: el servidor no guarda estado, así que modelo y esfuerzo quedan en este navegador
+    if (SET.sin_estado) try { Object.assign(SET, JSON.parse(localStorage.getItem('rito-ia') || '{}')) } catch { /* sin preferencias */ }
   } else refreshSample()
   window.fetch = async (input, opts = {}) => {
     const url = typeof input === 'string' ? input : input.url

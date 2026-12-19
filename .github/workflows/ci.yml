@@ -51,6 +51,18 @@ jobs:
       - run: npm run build -- --mode standalone
         working-directory: frontend
 
+  funciones:
+    name: Funciones de Vercel (node --test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
   docker:
     name: Imagen Docker
     runs-on: ubuntu-latest

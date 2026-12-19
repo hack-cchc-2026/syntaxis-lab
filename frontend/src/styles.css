@@ -654,3 +654,16 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .tile.atencion { border-top-color: var(--accent) }
 .tri-i.r { border-left-color: var(--accent) }
 .pl-bg { fill: var(--bg) }
+
+/* Teléfono (web instalada o app Android): barra compacta y chat del capataz a pantalla completa */
+@media (max-width: 600px) {
+  .side { position: static; gap: 8px; padding: 8px 10px }
+  .rbrand img { width: 34px; height: 34px }
+  .rbrand b { font-size: 20px }
+  .side .tools { gap: 6px }
+  .side .tools .btn { padding: 6px 9px; font-size: 13px }
+  .side .tools .lbl { display: none }
+  .side .roles button { padding: 7px 10px }
+  .main { padding: 12px }
+  .phone { margin: 0 -12px; border: 0; border-radius: 0; height: calc(100dvh - 16px) }
+}

@@ -58,11 +58,28 @@ Regla de diseño: **el LLM interpreta, el código calcula.** Ningún monto sale 
 
 El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
 
+## Publicar en Vercel (web instalable)
+
+El repositorio trae `vercel.json`: compila `frontend/` y publica `api/llm.js` y `api/settings.js` como funciones (el mismo puente a Claude del backend Python, sin estado).
+
+1. En Vercel, **Add New → Project** e importa este repositorio. No hay que cambiar nada de build: lo toma de `vercel.json`.
+2. En **Settings → Environment Variables** agrega `ANTHROPIC_API_KEY` y vuelve a desplegar. Sin la clave, la demo corre en modo simulado.
+3. Abre la URL en el teléfono y usa **Agregar a la pantalla de inicio**: queda instalada como app (PWA).
+
+La clave vive solo en Vercel; el panel de IA de la versión publicada no acepta claves. Cualquiera con el enlace usa esa clave, así que conviene ponerle un límite de gasto en la consola de Anthropic.
+
+## App Android (APK)
+
+`movil/` empaqueta la misma web con Capacitor. El workflow **APK Android** de GitHub Actions la compila y deja `rito.apk` como artefacto del run (Actions → APK Android → último run → Artifacts). Para que Rito use Claude, la app necesita la URL de Vercel: define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK.
+
+Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci && npm run build`, luego `cd ../movil && npm ci && npm run android && cd android && ./gradlew assembleDebug`.
+
 ## Pruebas
 
 - `cd frontend && npm test`: recorre el flujo del capataz en modo simulado y falla si a su chat llega un monto, el EDP o la palabra cobro (RF-ROL-07, RF-MOV-11).
 - `cd backend && pip install -r requirements-dev.txt && pytest`: la API key nunca vuelve al navegador y el servidor no entrega archivos fuera de la app.
-- La CI (`.github/workflows/ci.yml`) corre ambas, revisa que `design/build/theme.css` esté al día, compila la web y construye la imagen Docker.
+- `npm ci && npm test` en la raíz: las funciones de Vercel contra una API de Anthropic simulada (streaming, reintento sin fallback, CORS y que la clave nunca vuelve).
+- La CI (`.github/workflows/ci.yml`) corre las tres, revisa que `design/build/theme.css` esté al día, compila la web y construye la imagen Docker.
 
 ## Estructura
 
@@ -75,6 +92,8 @@ El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
 - `backend/app/llm.py`: cliente de Claude (modelo y esfuerzo configurables, pensamiento adaptativo, fallback del servidor ante rechazos).
 - `backend/app/data.py`, `engine.py`, `agents.py`: versión Python original del motor y los agentes (de referencia; `seed.json` se genera desde `data.py`).
 - `samples/`: fotos sintéticas de prueba.
+- `api/` y `vercel.json`: funciones de Vercel (puente a Claude) para la versión publicada. `frontend/public/manifest.webmanifest` y `sw.js`: web instalable.
+- `movil/`: app Android con Capacitor (el proyecto `android/` se genera, no se versiona).
 
 Estado en memoria del navegador: recargar la página vuelve al inicio. Para producción: Postgres, bot real de Telegram/WhatsApp y almacenamiento de fotos. El sistema anterior con Supabase, login y app Expo quedó en la rama `archivo/sistema-supabase` (ver `docs/adr/0004-demo-rito-local.md`).
 

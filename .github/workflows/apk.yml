@@ -1,0 +1,59 @@
+name: APK Android
+
+# Compila la app Android de Rito (Capacitor) y la deja como artefacto descargable del run.
+# La app trae la web adentro y pide Claude a la versión publicada: su URL sale de la entrada api_url
+# o de la variable del repositorio RITO_API_URL. Sin URL, la app corre en modo simulado.
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: URL de la web publicada en Vercel, sin / al final (ej. https://rito.vercel.app)
+        required: false
+  push:
+    branches: [develop, main]
+    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml]
+  pull_request:
+    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml]
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: APK de depuración
+    runs-on: ubuntu-latest
+    env:
+      VITE_API_BASE: ${{ inputs.api_url || vars.RITO_API_URL }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            movil/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - name: Web compilada para el teléfono
+        run: npm ci && npm run build
+        working-directory: frontend
+      - name: Proyecto Android con Capacitor
+        run: npm ci && npm run android
+        working-directory: movil
+      - name: Compilar APK
+        run: ./gradlew assembleDebug --no-daemon
+        working-directory: movil/android
+      - run: mv movil/android/app/build/outputs/apk/debug/app-debug.apk rito.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rito-apk
+          path: rito.apk
+          retention-days: 14

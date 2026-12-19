@@ -7,6 +7,9 @@ import { POSES, RITO_LOGO, poseDe } from './rito.js'
 import { VARIABLES, PRESETS, escenario, tornado } from './whatif.js'
 import { api, clp, css, descargar, edpPdf, fecha, mm, num, pct, post, shortModel, stream } from './lib.js'
 
+// Dentro de la app Android (Capacitor) el botón de foto abre directo la cámara
+const NATIVA = Boolean(window.Capacitor?.isNativePlatform?.())
+
 const Ctx = createContext(null)
 const useApp = () => useContext(Ctx)
 
@@ -120,7 +123,7 @@ export default function App() {
             <button className="btn chip" onClick={() => setShowCfg(true)} title="Modelo y esfuerzo de la IA">
               <i className={cfg.has_key ? 'dot on' : 'dot'} />{cfg.has_key ? `${shortModel(cfg.model)} · ${cfg.effort}` : 'IA simulada'}<Icon n="cog" s={16} />
             </button>
-            <button className="btn chip" title="Reiniciar demo" onClick={() => run(() => post('/api/reset'))}><Icon n="reset" s={16} />Reiniciar demo</button>
+            <button className="btn chip" title="Reiniciar demo" onClick={() => run(() => post('/api/reset'))}><Icon n="reset" s={16} /><span className="lbl">Reiniciar demo</span></button>
           </div>
         </aside>
 
@@ -315,7 +318,7 @@ function Phone({ c, tu, chat, draft, setDraft }) {
       {files.length > 0 && <div className="files">{files.map((f, i) => <span key={i}><Icon n="camera" s={14} />{f.name}<button aria-label="Quitar" onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon n="x" s={12} /></button></span>)}</div>}
       <div className="samples"><span>Fotos de prueba</span>{muestras.map((m) => <button key={m.nombre} onClick={() => addSample(m)} title={m.nombre.replace(/-/g, ' ')}><img src={m.url} alt={m.nombre.replace(/-/g, ' ')} /></button>)}</div>
       <div className="composer">
-        <label className="clip" title="Adjuntar foto"><Icon n="camera" /><input type="file" accept="image/*" multiple onChange={(e) => setFiles([...files, ...e.target.files])} /></label>
+        <label className="clip" title="Adjuntar foto"><Icon n="camera" /><input type="file" accept="image/*" multiple capture={NATIVA ? 'environment' : undefined} onChange={(e) => setFiles([...files, ...e.target.files])} /></label>
         <input id="msg-capataz" ref={input} value={draft} placeholder="Escribe o elige una respuesta rápida" onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && send()} />
         <button className="sendbtn" aria-label="Enviar" disabled={busy || (!draft && !files.length)} onClick={() => send()}><Icon n="send" /></button>
       </div>
@@ -605,7 +608,7 @@ function Config({ cfg, onClose }) {
   const [key, setKey] = useState('')
   const [msg, setMsg] = useState('')
   const [hasKey, setHasKey] = useState(cfg.has_key)
-  const save = async (extra = {}) => { const r = await post('/api/settings', { model, effort, api_key: key || null, ...extra }); setKey(''); setHasKey(r.has_key); return r }
+  const save = async (extra = {}) => { const r = await post('/api/settings', { model, effort, ...(key ? { api_key: key } : {}), ...extra }); setKey(''); setHasKey(r.has_key); return r }
   const test = async () => { setMsg('Probando…'); try { await save(); const r = await post('/api/settings/test'); setMsg(`Conectado: ${shortModel(r.meta.modelo)} respondió en ${r.meta.segundos} s.`) } catch (e) { setMsg(e.message) } }
   const known = cfg.modelos.some((m) => m.id === model)
   return (
@@ -623,6 +626,8 @@ function Config({ cfg, onClose }) {
         <p className="muted small">Más esfuerzo razona más y tarda más. Para la demo en vivo, medium.</p>
         {cfg.standalone
           ? <p className="muted small">En esta página Claude corre con la cuenta de quien la abre: no se necesita API key. La primera llamada pide permiso.</p>
+          : cfg.sin_estado
+          ? <p className="muted small">{hasKey ? 'La API key está configurada en el servidor publicado.' : 'Falta configurar ANTHROPIC_API_KEY en el servidor publicado; mientras tanto la demo corre en modo simulado.'} Modelo y esfuerzo se guardan en este navegador.</p>
           : <>
             <label htmlFor="cfg-key">API key de Anthropic</label>
             <input id="cfg-key" type="password" autoComplete="off" spellCheck="false" value={key} placeholder={hasKey ? 'Configurada (escribe otra para reemplazarla)' : 'sk-ant-…'} onChange={(e) => setKey(e.target.value)} />
@@ -630,7 +635,7 @@ function Config({ cfg, onClose }) {
           </>}
         {msg && <p className="msgline">{msg}</p>}
         <div className="row-btns">
-          {hasKey && !cfg.standalone && <button className="btn" onClick={async () => { await save({ borrar_key: true }); setMsg('Key borrada.') }}>Borrar key</button>}
+          {hasKey && !cfg.standalone && !cfg.sin_estado && <button className="btn" onClick={async () => { await save({ borrar_key: true }); setMsg('Key borrada.') }}>Borrar key</button>}
           <button className="btn" onClick={test}>Probar</button>
           <button className="btn primary" onClick={async () => { try { await save(); onClose() } catch (e) { setMsg(e.message) } }}>Guardar</button>
         </div>

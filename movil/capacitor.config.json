@@ -1,0 +1,11 @@
+{
+  "appId": "cl.syntaxislab.rito",
+  "appName": "Rito",
+  "webDir": "../frontend/dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#F4F6F9"
+  }
+}
