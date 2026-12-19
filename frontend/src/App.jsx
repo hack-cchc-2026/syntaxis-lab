@@ -163,6 +163,15 @@ export default function App() {
     } catch (e) { setErr(e.message) } finally { setAct(null); load() }
   }
 
+  // Mientras haya pedidos sin respuesta, Rito hace seguimiento solo (recuerda y después escala), en cualquier rol.
+  // Lo hace la web; la APK no, para que el recordatorio no salga dos veces
+  const enEspera = !SOLO_CAPATAZ && !!s?.pedidos?.some((p) => p.estado === 'pedido' && !p.escalado)
+  useEffect(() => {
+    if (!enEspera) return
+    const id = setInterval(() => post('/api/edp/seguimiento').then(load).catch(() => {}), 30000)
+    return () => clearInterval(id)
+  }, [enEspera]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!s) return <div className="loading">{err || 'Cargando la obra…'}</div>
   const cfg = s.settings
   const ctx = { s, run, runAgent, act, load, setRol }
@@ -693,16 +702,9 @@ function ValidacionEdp() {
 }
 
 function Oficina() {
-  const { s, run, runAgent, setRol, load } = useApp()
+  const { s, run, runAgent, setRol } = useApp()
   const e = s.edp, t = e.totales, a = s.analisis_edp
   const step = (id) => s.steps.find((x) => x.id === id)
-  // Mientras haya pedidos sin respuesta, Rito hace seguimiento solo: recuerda y después escala
-  const enEspera = s.pedidos.some((p) => p.estado === 'pedido' && !p.escalado)
-  useEffect(() => {
-    if (!enEspera) return
-    const id = setInterval(() => post('/api/edp/seguimiento').then(load).catch(() => {}), 30000)
-    return () => clearInterval(id)
-  }, [enEspera]) // eslint-disable-line react-hooks/exhaustive-deps
   const escalados = s.pedidos.filter((p) => p.escalado && p.estado === 'pedido')
   const [abrir, setAbrir] = useState(false)
   return (
