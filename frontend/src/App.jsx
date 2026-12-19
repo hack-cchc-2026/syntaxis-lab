@@ -43,6 +43,8 @@ const I = {
   sheet: 'M4 4h16v16H4zM4 9.5h16M4 14.5h16M10 4v16',
   alert: 'M12 4l9 16H3zM12 10v4M12 17h.01',
   chev: 'M9 6l6 6-6 6',
+  expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
+  collapse: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
 }
 const ICONO_ADJ = { foto: 'camera', video: 'video', pdf: 'pdf', planilla: 'sheet', texto: 'sheet', audio: 'mic' }
 
@@ -256,16 +258,23 @@ const RAPIDAS = [
   ['¿Cómo viene el clima?', '¿Cómo viene el clima hoy y mañana?'],
 ]
 
+// Chat enfocado: oculta el detalle (Rito, tareas, cómo funciona) y deja solo el chat; se recuerda entre visitas
+const CLAVE_ENFOCADO = 'rito-chat-enfocado'
 function Capataz() {
   const { s } = useApp()
   const [key, setKey] = useState('C1-D')
   const [draft, setDraft] = useState('')
+  const [enfocado, setEnfocado] = useState(() => localStorage.getItem(CLAVE_ENFOCADO) === '1')
+  useEffect(() => { localStorage.setItem(CLAVE_ENFOCADO, enfocado ? '1' : '0') }, [enfocado])
+  const vista = useRef(null)
+  // Al enfocar, la pantalla baja hasta el chat (la guía de la demo queda arriba)
+  const alternar = () => { if (!enfocado) requestAnimationFrame(() => vista.current?.scrollIntoView({ block: 'start' })); setEnfocado(!enfocado) }
   const [crew, turno] = key.split('-')
   const c = s.cuadrillas.find((x) => x.id === crew)
   const tu = c.turnos.find((t) => t.id === turno) || c.turnos[0]
   const tareas = s.tareas_hoy[c.id] || []
   return (
-    <div className="cap">
+    <div ref={vista} className={'cap' + (enfocado ? ' enfocado' : '')}>
       <div className="cap-left">
         <div className="who">
           <span className="avatar">{tu.capataz.split(' ').map((x) => x[0]).join('')}</span>
@@ -274,10 +283,14 @@ function Capataz() {
               {s.cuadrillas.flatMap((x) => x.turnos.map((t) => <option key={x.id + t.id} value={`${x.id}-${t.id}`}>{t.capataz} · {x.nombre} · {s.turnos[t.id].nombre.toLowerCase()}</option>))}
             </select>
           </div>
+          <button className="btn sm" aria-pressed={enfocado} aria-controls="cap-detalle" onClick={alternar}
+            title={enfocado ? 'Volver a mostrar a Rito, las tareas y cómo funciona' : 'Ocultar el detalle y dejar solo el chat'}>
+            <Icon n={enfocado ? 'collapse' : 'expand'} s={16} /> {enfocado ? 'Ver detalle' : 'Enfocar chat'}
+          </button>
         </div>
         <Phone c={c} tu={tu} chat={s.chats[`${c.id}-${tu.id}`]} draft={draft} setDraft={setDraft} />
       </div>
-      <div className="cap-right">
+      <div className="cap-right" id="cap-detalle" hidden={enfocado}>
         <RitoCard chat={s.chats[`${c.id}-${tu.id}`]} tu={tu} />
         <div className="card">
           <div className="card-h"><h3>Tareas de hoy de {c.nombre}</h3>{c.turnos.length > 1 && <EntregaTurno c={c} tu={tu} />}</div>
@@ -1093,9 +1106,11 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   useEffect(() => {
     if (!flotante) return
     if (window.matchMedia?.('(pointer: fine)').matches) document.getElementById('pregunta-flot')?.focus()
-    const esc = (e) => e.key === 'Escape' && cerrar.current?.()
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
+    // Si hay una foto abierta encima (lightbox), Escape cierra solo la foto y el chat sigue abierto
+    const esc = (e) => e.key === 'Escape' && !document.querySelector('[role="dialog"]') && cerrar.current?.()
+    // En captura, para mirar antes de que la foto se cierre con su propio Escape
+    window.addEventListener('keydown', esc, true)
+    return () => window.removeEventListener('keydown', esc, true)
   }, [flotante])
   const ask = async (text) => {
     if (busy) return
