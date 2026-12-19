@@ -122,7 +122,22 @@ export async function edpPdf(s, { adjuntos = [] } = {}) {
   return doc.output('blob')
 }
 
+// En la APK el WebView no descarga: el archivo se guarda en la caché de la app y se abre el menú de compartir
+// del teléfono (guardar en Archivos o Drive, abrir con el visor de PDF, mandar por WhatsApp)
+async function compartirEnTelefono(blob, filename) {
+  const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')])
+  const data = await new Promise((ok, mal) => {
+    const r = new FileReader()
+    r.onload = () => ok(String(r.result).split(',')[1])
+    r.onerror = () => mal(r.error)
+    r.readAsDataURL(blob)
+  })
+  const { uri } = await Filesystem.writeFile({ path: filename, data, directory: Directory.Cache })
+  await Share.share({ title: filename, files: [uri], dialogTitle: 'Guardar o abrir el documento' })
+}
+export const enTelefono = () => Boolean(window.Capacitor?.isNativePlatform?.())
 export async function descargar(blob, filename) {
+  if (enTelefono()) return compartirEnTelefono(blob, filename)
   const dl = window.claude?.use ? await window.claude.use('downloads') : null
   if (dl) { await dl.save({ filename, data: blob }); return }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click()

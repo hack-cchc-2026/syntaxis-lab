@@ -828,3 +828,4 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .solo-con { display: inline-flex; align-items: center; gap: calc(var(--spacing) * 1.5); color: var(--soft); font-size: var(--text-sm) }
 .solo-con .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--amber) }
 .solo-con.on .punto { background: var(--ok) }
+.btn.chip.on svg { color: var(--ok) }

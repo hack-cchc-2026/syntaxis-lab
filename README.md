@@ -60,6 +60,8 @@ La semilla trae toda la documentación completa; lo único que frena el EDP es e
 
 El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
 
+Avisos al supervisor: en la web, el botón **Activar avisos** de la barra lateral hace que suene, vibre y llegue una notificación cada vez que entra algo a la bandeja de oficina técnica (el navegador pide permiso la primera vez). La pestaña también muestra cuántas cosas hay por revisar.
+
 ### Demo 2: faltan documentos
 
 En la barra lateral, **Escenario de la demo** cambia a "Demo 2: faltan documentos" (o abre la web con `?demo=documentos`; en el teléfono, elige a Pedro Soto). Ahí todo el avance físico está completo y faltan dos documentos de Pedro Soto que exige la BMP. Rito trata de conseguirlos solo:

@@ -5,10 +5,10 @@ import OrgBalkan from './OrgBalkan.jsx'
 import { avatar, CASCOS } from './avatar.js'
 import { POSES, RITO_LOGO, poseDe } from './rito.js'
 import { VARIABLES, PRESETS, escenario, tornado } from './whatif.js'
-import { api, clp, css, descargar, edpPdf, fecha, minus, mm, num, pct, post, shortModel, stream } from './lib.js'
+import { api, clp, css, descargar, edpPdf, enTelefono, fecha, minus, mm, num, pct, post, shortModel, stream } from './lib.js'
 import { ACEPTA, tipoDe } from './standalone/adjuntos.js'
 import { reloj, useNotaDeVoz, vozDisponible, vozTranscribe } from './voz.js'
-import { avisarCapataz, prepararAvisos } from './avisos.js'
+import { activarAvisosSupervisor, avisarCapataz, avisarSupervisor, avisosSupervisorActivos, prepararAvisos } from './avisos.js'
 
 // La app Android (Capacitor) es solo Rito para el capataz: una IA para marcar avances.
 // En la web se puede ver igual con ?capataz o compilando con VITE_SOLO_CAPATAZ=1.
@@ -43,6 +43,7 @@ const I = {
   video: 'M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5',
   sheet: 'M4 4h16v16H4zM4 9.5h16M4 14.5h16M10 4v16',
   alert: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+  bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
   chev: 'M9 6l6 6-6 6',
   expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
   collapse: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
@@ -84,6 +85,16 @@ function AvisoVivo({ chat }) {
 const ENV = import.meta.env
 const VERSION = `v${ENV.VITE_VERSION}${ENV.VITE_BUILD ? ` (${ENV.VITE_BUILD})` : ''}`
 const Version = ({ corta }) => <small className="version" title={ENV.VITE_COMMIT ? `Commit ${ENV.VITE_COMMIT}` : undefined}>{corta ? VERSION : `Rito ${VERSION}`}</small>
+// Botón para activar los avisos del supervisor: el navegador pide un toque para sonar y para mostrar notificaciones
+function AvisosSupervisor() {
+  const [on, setOn] = useState(avisosSupervisorActivos)
+  return (
+    <button className={'btn chip' + (on ? ' on' : '')} aria-pressed={on} onClick={async () => setOn(await activarAvisosSupervisor())}
+      title={on ? 'Suena y llega una notificación cuando entra algo a la bandeja de oficina técnica' : 'Activa el sonido y las notificaciones cuando haya algo por revisar'}>
+      <Icon n="bell" s={16} /><span className="lbl">{on ? 'Avisos activos' : 'Activar avisos'}</span>
+    </button>
+  )
+}
 const EnVivo = ({ v }) => v?.conectado ? <span className="chip-vivo" title="Los avances se sincronizan entre el teléfono y la web"><span className="punto" aria-hidden="true" />En vivo</span> : null
 
 function Grabando({ voz }) {
@@ -172,6 +183,27 @@ export default function App() {
     return () => clearInterval(id)
   }, [enEspera]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Avisos al supervisor (solo la web): cuando sube lo pendiente de su bandeja suena, vibra y llega una notificación
+  const bandeja = SOLO_CAPATAZ ? 0 : s?.bandeja_total || 0
+  const bandejaAntes = useRef(null)
+  const ultimoVivo = useRef('')
+  useEffect(() => {
+    const f = (e) => { ultimoVivo.current = e.detail?.texto || '' }
+    window.addEventListener('edp-vivo', f)
+    return () => window.removeEventListener('edp-vivo', f)
+  }, [])
+  const escenarioAntes = useRef(null)
+  useEffect(() => {
+    if (SOLO_CAPATAZ || !s) return
+    // al cambiar de escenario la bandeja se rearma: no es algo nuevo que avisar
+    const mismoEscenario = escenarioAntes.current === s.escenario
+    escenarioAntes.current = s.escenario
+    if (mismoEscenario && bandejaAntes.current !== null && bandeja > bandejaAntes.current)
+      avisarSupervisor({ titulo: `Rito: tienes ${bandeja} ${bandeja === 1 ? 'cosa' : 'cosas'} por revisar`, cuerpo: ultimoVivo.current || 'Entró algo nuevo a la bandeja de oficina técnica' })
+    bandejaAntes.current = bandeja
+    document.title = bandeja ? `(${bandeja}) Rito` : 'Rito'
+  }, [bandeja, !s]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!s) return <div className="loading">{err || 'Cargando la obra…'}</div>
   const cfg = s.settings
   const ctx = { s, run, runAgent, act, load, setRol }
@@ -208,6 +240,7 @@ export default function App() {
           </nav>
           <div className="tools">
             <EnVivo v={s.vivo} />
+            <AvisosSupervisor />
             <Version />
             <button className="btn chip" onClick={() => setShowCfg(true)} title="Modelo y esfuerzo de la IA">
               <i className={cfg.has_key ? 'dot on' : 'dot'} />{cfg.has_key ? `${shortModel(cfg.model)} · ${cfg.effort}` : 'IA simulada'}<Icon n="cog" s={16} />
@@ -413,8 +446,8 @@ function BorradorDoc({ d, onClose }) {
     return () => { window.removeEventListener('keydown', esc, true); antes?.focus?.() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const pdf = async () => {
-    try { const x = await import('./edpZip.js'); await descargar(await x.borradorPdf(s, d.step_id), `borrador-${d.step_id}.pdf`); setM('Borrador descargado.') }
-    catch { setM('No se pudo descargar en esta vista.') }
+    try { const x = await import('./edpZip.js'); await descargar(await x.borradorPdf(s, d.step_id), `borrador-${d.step_id}.pdf`); setM(enTelefono() ? 'Listo: elige dónde guardarlo o con qué abrirlo.' : 'Borrador descargado.') }
+    catch (e) { setM(/cancel/i.test(e?.message || '') ? '' : 'No se pudo descargar en esta vista.') }
   }
   return (
     <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -473,11 +506,14 @@ function useAvisosCapataz(key, setKey) {
   useEffect(() => { prepararAvisos((chat) => chat && chat !== actual.current && elegir.current(chat)) }, [])
   useEffect(() => {
     const f = (e) => {
-      for (const p of e.detail?.pedido || []) {
+      const d = e.detail || {}
+      for (const p of d.pedido || []) {
         const mio = p.chat === actual.current
         avisarCapataz({ chat: p.chat, titulo: mio ? 'Rito: oficina técnica te pidió documentos' : `Rito: pedido de documentos para ${p.capataz}`,
           cuerpo: p.documentos.length ? p.documentos.join(', ') : 'Documentos para cerrar tus tareas' })
       }
+      // Cualquier otra respuesta de oficina técnica a este capataz (validó, rechazó, Rito le escribió) también suena
+      if (!d.pedido?.length && d.texto_capataz && d.chats?.includes(actual.current)) avisarCapataz({ chat: actual.current, titulo: 'Rito', cuerpo: d.texto_capataz })
     }
     window.addEventListener('edp-vivo', f)
     return () => window.removeEventListener('edp-vivo', f)

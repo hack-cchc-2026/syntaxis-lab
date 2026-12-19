@@ -31,6 +31,21 @@ describe('Rito consigue los documentos que faltan', () => {
     expect(s.escenarios.documentos).toMatchObject({ capataz: 'C2-D', capataz_nombre: 'Pedro Soto' })
   })
 
+  it('el reporte pendiente de cada demo es de su capataz y el rechazo le llega a su chat', async () => {
+    for (const [id, chat] of [
+      ['fisico', 'C4-D'],
+      ['documentos', 'C2-D'],
+    ]) {
+      await llamar('/api/escenario', { id })
+      let s = await llamar('/api/state', null, 'GET')
+      const pend = s.evidencias.filter((e) => e.estado === 'pendiente')
+      expect(pend.map((e) => e.chat)).toEqual([chat])
+      await llamar(`/api/validacion/${pend[0].id}`, { accion: 'rechazar', motivo: 'Falta la guía de despacho' })
+      s = await llamar('/api/state', null, 'GET')
+      expect(s.chats[chat].at(-1).texto).toMatch(/no validó.*Falta la guía de despacho/)
+    }
+  })
+
   it('la demo 2 tiene el avance completo y solo faltan documentos', async () => {
     await llamar('/api/escenario', { id: 'documentos' })
     const v = await llamar('/api/edp/validacion', null, 'GET')
