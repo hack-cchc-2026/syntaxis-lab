@@ -4,7 +4,16 @@ Prototipo para Hack CChC 2026. Idea central: **confeccionar un estado de pago (E
 Rito es el amigo de obra del capataz: recibe fotos y frases por chat, marca el avance y arma el EDP sin planillas.
 Obra sintética de montaje industrial (Planta Concentradora Sur, ficticia). Todos los datos son inventados.
 
-## Cómo correrlo (todo local, con Docker)
+## Versión publicada: una web y una APK
+
+Hay una sola versión de Rito y se publica desde la rama `develop`:
+
+- **Web**: https://syntaxis-lab.vercel.app (Vercel la despliega con cada cambio en `develop`).
+- **APK del capataz**: https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk (el workflow **APK Android** la publica con cada cambio en `develop`).
+
+Las dos salen del mismo commit y muestran la misma versión, la de `frontend/package.json` (súbela con cada entrega). No hay demo ni APK aparte: lo que corre en local con Docker es solo para desarrollar.
+
+## Desarrollo local (Docker)
 
 ```bash
 docker compose up --build
@@ -82,7 +91,7 @@ Lo que reporta el capataz aparece en vivo en la web. Entre pestañas del mismo e
 
 ## App Android (APK)
 
-`movil/` empaqueta la misma web con Capacitor, pero muestra solo a Rito para el capataz: el chat para marcar avances (fotos, videos, PDF, planillas y notas de voz) y sus tareas del día. Esa misma vista se ve en la web con `?capataz` (por ejemplo https://syntaxis-lab.vercel.app/?capataz). El workflow **APK Android** de GitHub Actions la compila; en develop y main la publica en el release `apk`, así que se baja directo desde el teléfono en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk`. La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK. La versión se ve arriba a la derecha del chat, por ejemplo `v1.2.0 (42)`: el primer número sale de `frontend/package.json` (súbelo con cada entrega) y el de paréntesis es la compilación del workflow; el release `apk` muestra la misma versión en su título. Un push a una rama `feature/...` publica una APK de pruebas en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk-pruebas/rito.apk`, sin tocar la estable.
+`movil/` empaqueta la misma web con Capacitor, pero muestra solo a Rito para el capataz: el chat para marcar avances (fotos, videos, PDF, planillas y notas de voz) y sus tareas del día. Esa misma vista se ve en la web con `?capataz` (por ejemplo https://syntaxis-lab.vercel.app/?capataz). El workflow **APK Android** de GitHub Actions la compila; con cada cambio en `develop` la publica en el release `apk` (en un PR solo la compila, sin publicarla), así que se baja directo desde el teléfono en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk`. La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK. La versión se ve arriba a la derecha del chat, por ejemplo `v1.2.0 (42)`: el primer número sale de `frontend/package.json` (súbelo con cada entrega) y el de paréntesis es la compilación del workflow; el release `apk` muestra la misma versión en su título. Hay una sola APK: no se publican APK de pruebas desde otras ramas.
 
 Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci && npm run build`, luego `cd ../movil && npm ci && npm run android && cd android && ./gradlew assembleDebug`.
 
@@ -95,7 +104,7 @@ Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci
 
 ## Estructura
 
-- `frontend/src/standalone/api.js`: lógica de la demo (agentes, prompts, motor AWP, curva S, EDP) que corre en el navegador.
+- `frontend/src/standalone/api.js`: lógica de la app (agentes, prompts, motor AWP, curva S, EDP) que corre en el navegador, con los datos de `seed.json` (si cambias `backend/app/data.py`, regenera `seed.json`).
 - `frontend/src/App.jsx`, `styles.css`, `lib.js` (PDF con jsPDF, streaming), `edpZip.js` (carpeta del EDP en .zip con documentos sintéticos), `Md.jsx`: interfaz React.
 - `design/tokens.json` → `design/build/theme.css` (con `node scripts/tokens.mjs`) y `frontend/src/index.css`: tokens de diseño y Tailwind.
 - `design/avatar/`: fuentes del avatar Rito (poses en alta resolución e ícono Android).
@@ -108,7 +117,3 @@ Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci
 - `movil/`: app Android con Capacitor (el proyecto `android/` se genera, no se versiona).
 
 Estado en memoria del navegador: recargar la página vuelve al inicio. Para producción: Postgres, bot real de Telegram/WhatsApp y almacenamiento de fotos. El sistema anterior con Supabase, login y app Expo quedó en la rama `archivo/sistema-supabase` (ver `docs/adr/0004-demo-rito-local.md`).
-
-## Versión web sin instalar nada
-
-`npm run build -- --mode standalone` (en `frontend/`) genera `dist-standalone/index.html`, un solo archivo donde la lógica del backend corre en el navegador (`src/standalone/api.js`, con los datos de `seed.json`). Si cambias `backend/app/data.py`, regenera `seed.json`.

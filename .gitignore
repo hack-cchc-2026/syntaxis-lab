@@ -10,7 +10,6 @@ __pycache__/
 *.pyc
 .venv/
 dist/
-dist-standalone/
 build/
 *.tsbuildinfo
 *.apk

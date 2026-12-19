@@ -1165,18 +1165,26 @@ function ChatObra({ rol = 'gerencia', flotante = false, conTeclado = false, onCl
   // en curso, primero la descarta. El foco vuelve al botón solo si estaba dentro del chat.
   const panel = useRef(null)
   const titulo = useRef(null)
+  const enviar = useRef(null)
+  // Al descartar la nota de voz, su botón desaparece: el foco pasa al botón de enviar/grabar, que sigue ahí
+  const descartarNota = () => {
+    const dentro = panel.current?.contains(document.activeElement)
+    voz.cancelar()
+    if (dentro) requestAnimationFrame(() => enviar.current?.focus())
+  }
   const actual = useRef(null)
-  actual.current = { voz, onClose }
+  actual.current = { voz, onClose, descartar: descartarNota }
   useEffect(() => {
     if (!flotante) return
     if (conTeclado || window.matchMedia?.('(pointer: fine)').matches) document.getElementById('pregunta-flot')?.focus()
     else titulo.current?.focus()
     const esc = (e) => {
-      if (e.key !== 'Escape' || e.isComposing) return
+      // Mantener apretado Escape no cuenta: solo la primera pulsación
+      if (e.key !== 'Escape' || e.repeat || e.isComposing) return
       // Si hay una foto (lightbox) o un diálogo abierto encima, Escape cierra solo eso y el chat sigue abierto
       if (document.querySelector('[role="dialog"], .modal, .lightbox')) return
-      const { voz: v, onClose: cerrar } = actual.current
-      if (v.grabando) { v.cancelar(); return }
+      const { voz: v, onClose: cerrar, descartar } = actual.current
+      if (v.grabando) { descartar(); return }
       cerrar?.(panel.current?.contains(document.activeElement))
     }
     // En captura, para mirar antes de que la foto se cierre con su propio Escape
@@ -1218,15 +1226,15 @@ function ChatObra({ rol = 'gerencia', flotante = false, conTeclado = false, onCl
       {voz.error && <p className="voz-error" role="alert">{voz.error}</p>}
       <div className="composer">
         {voz.grabando ? <>
-          <button className="clip" aria-label="Descartar nota de voz" onClick={voz.cancelar}><Icon n="x" /></button>
+          <button className="clip" aria-label="Descartar nota de voz" onClick={descartarNota}><Icon n="x" /></button>
           <Grabando voz={voz} />
         </> : <>
           <label className="clip" title="Adjuntar foto, video, PDF o Excel"><Icon n="clip" /><input type="file" accept={ACEPTA} multiple aria-label="Adjuntar archivos" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
           <input id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} aria-label="Tu pregunta para Rito" placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
         </>}
         {!voz.grabando && !q && !files.length && vozDisponible
-          ? <button className="sendbtn" aria-label="Grabar nota de voz" disabled={busy} onClick={voz.grabar}><Icon n="mic" /></button>
-          : <button className="sendbtn" aria-label={voz.grabando ? 'Enviar nota de voz' : 'Preguntar'} disabled={busy || (!q && !files.length && !voz.grabando)} onClick={() => ask(q)}><Icon n="send" /></button>}
+          ? <button ref={enviar} className="sendbtn" aria-label="Grabar nota de voz" disabled={busy} onClick={voz.grabar}><Icon n="mic" /></button>
+          : <button ref={enviar} className="sendbtn" aria-label={voz.grabando ? 'Enviar nota de voz' : 'Preguntar'} disabled={busy || (!q && !files.length && !voz.grabando)} onClick={() => ask(q)}><Icon n="send" /></button>}
       </div>
     </aside>
   )

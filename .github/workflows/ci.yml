@@ -48,8 +48,6 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-      - run: npm run build -- --mode standalone
-        working-directory: frontend
 
   funciones:
     name: Funciones de Vercel (node --test)

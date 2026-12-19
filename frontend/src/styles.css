@@ -425,12 +425,12 @@ h4 { font-size: 15px }
 .leg { display: flex; gap: 12px; font-size: 12.5px; margin-bottom: 4px }
 .ctip { font-size: 12.5px; color: var(--soft); margin-top: 4px }
 .ger-chat > .card-h { padding: 0 16px }
-.ger-chat.flot { position: fixed; top: auto; max-height: none; right: 20px; bottom: 20px; width: min(420px, calc(100vw - 24px)); height: min(640px, calc(100vh - 110px)); z-index: 30; box-shadow: 0 10px 40px rgba(0, 0, 0, .22); display: flex; flex-direction: column }
+.ger-chat.flot { position: fixed; top: auto; max-height: none; right: calc(var(--spacing) * 5); bottom: calc(var(--spacing) * 5); width: min(calc(var(--spacing) * 105), calc(100vw - var(--spacing) * 6)); height: min(calc(var(--spacing) * 160), calc(100vh - var(--spacing) * 28)); z-index: 30; box-shadow: 0 calc(var(--spacing) * 2.5) calc(var(--spacing) * 10) color-mix(in srgb, var(--color-ink) 22%, transparent); display: flex; flex-direction: column }
 .ger-chat.flot .gchat { flex: 1 1 0; min-height: calc(var(--spacing) * 24) }
 /* En pantallas bajas (celular horizontal, zoom 400 %) el panel se desplaza con el título fijo, para que la X y la pregunta sigan al alcance */
-.ger-chat.flot { padding-top: 0; overflow-y: auto; overscroll-behavior: contain }
-@supports (height: 100dvh) { .ger-chat.flot { height: min(640px, calc(100dvh - 110px)) } }
-.ger-chat.flot > .card-h { position: sticky; top: 0; z-index: 1; margin: 0; padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4) calc(var(--spacing) * 2); background: var(--card) }
+.ger-chat.flot { padding-top: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: calc(var(--spacing) * 16) }
+@supports (height: 100dvh) { .ger-chat.flot { height: min(calc(var(--spacing) * 160), calc(100dvh - var(--spacing) * 28)) } }
+.ger-chat.flot > .card-h { position: sticky; top: 0; z-index: 1; margin: 0; padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4) calc(var(--spacing) * 2); border-bottom: 1px solid var(--line); background: var(--card) }
 .btn.icon.sm { min-height: 32px; width: 32px; padding: 0 }
 @media (max-width: 760px) {
   .bim { grid-template-columns: 1fr }
@@ -790,7 +790,10 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .fab-rito:hover { transform: scale(1.06) }
 .fab-rito:focus-visible { outline: calc(var(--spacing) / 2) solid var(--color-focus); outline-offset: 0 }
 /* Espacio para que el botón no tape lo último de la vista */
-.main.con-fab { padding-bottom: calc(var(--spacing) * 24) }
+.main.con-fab + .foot { padding-bottom: calc(var(--spacing) * 24) }
+/* El aviso de actividad de los agentes no tapa a Rito: sube sobre el botón, o arriba si el chat está abierto */
+.app:has(.fab-rito) .activity { bottom: calc(var(--spacing) * 26) }
+.app:has(.ger-chat.flot) .activity { top: calc(var(--spacing) * 5); bottom: auto }
 html:has(.fab-rito) { scroll-padding-bottom: calc(var(--spacing) * 24) }
 @media (max-width: 520px) { .fab-rito { right: calc(var(--spacing) * 4); bottom: calc(var(--spacing) * 4); width: calc(var(--spacing) * 14); height: calc(var(--spacing) * 14) } .ger-chat.flot { right: calc(var(--spacing) * 3); bottom: calc(var(--spacing) * 3) } }
 @media (prefers-reduced-motion: reduce) { .fab-rito { transition: none } .fab-rito:hover { transform: none } }

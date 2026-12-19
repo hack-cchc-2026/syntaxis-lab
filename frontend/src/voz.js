@@ -128,26 +128,40 @@ export function useNotaDeVoz() {
   const [error, setError] = useState('')
   const [, tic] = useState(0)
   const ref = useRef(null)
+  // Cada intento de grabar tiene un número: si se cancela o el componente se desmonta mientras se espera el permiso
+  // del micrófono, el intento queda vencido y lo que alcanzó a abrirse se cierra apenas responde
+  const montado = useRef(true)
+  const intento = useRef(0)
   useEffect(() => {
     if (!grabando) return
     const t = setInterval(() => tic((x) => x + 1), 500)
     return () => clearInterval(t)
   }, [grabando])
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    montado.current = true
+    return () => {
+      montado.current = false
+      intento.current++
       ref.current?.cancelar?.()
-    },
-    [],
-  )
+    }
+  }, [])
 
   const grabar = async () => {
     setError('')
+    const este = ++intento.current
+    const vencido = () => !montado.current || este !== intento.current
     const onTexto = (texto) => setGrabando((g) => g && { ...g, texto })
+    let d = null
+    let g = null
     try {
-      const d = NATIVA ? await dictadoNativo(onTexto) : SR ? dictadoWeb(onTexto) : null
+      d = NATIVA ? await dictadoNativo(onTexto) : SR ? dictadoWeb(onTexto) : null
       // En Android el dictado de Chrome ocupa el micrófono: ahí solo se transcribe, sin guardar el audio
-      let g = null
-      if (!NATIVA && !(SR && ANDROID)) g = await grabadora().catch(() => null)
+      if (!vencido() && !NATIVA && !(SR && ANDROID)) g = await grabadora().catch(() => null)
+      if (vencido()) {
+        d?.parar()
+        g?.parar()
+        return
+      }
       if (!d && !g) throw new Error('No pude usar el micrófono. Revisa el permiso del navegador.')
       ref.current = {
         d,
@@ -159,6 +173,11 @@ export function useNotaDeVoz() {
       }
       setGrabando({ inicio: Date.now(), texto: '' })
     } catch (e) {
+      if (vencido()) {
+        d?.parar()
+        g?.parar()
+        return
+      }
       setError(e.message || 'No pude usar el micrófono.')
     }
   }
@@ -174,6 +193,7 @@ export function useNotaDeVoz() {
     return { texto: (texto || g.texto || '').trim(), segundos, url }
   }
   const cancelar = () => {
+    intento.current++
     ref.current?.cancelar()
     ref.current = null
     setGrabando(null)

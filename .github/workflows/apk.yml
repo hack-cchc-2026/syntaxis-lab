@@ -4,8 +4,9 @@ name: APK Android
 # La app trae la web adentro y pide Claude a la versión publicada: su URL sale de la entrada api_url
 # o de la variable del repositorio RITO_API_URL; si no hay ninguna, usa https://syntaxis-lab.vercel.app.
 # El runner de GitHub ya trae el Android SDK (ANDROID_HOME) con las licencias aceptadas.
-# Un push a develop o main publica la APK estable (release "apk"); un push a una rama feature/** publica
-# una APK de pruebas (release "apk-pruebas") sin tocar la estable.
+# Hay una sola APK: un push a develop la publica en el release "apk", con la misma versión (frontend/package.json)
+# y del mismo commit que la web que Vercel publica desde develop. En un PR solo se compila, para revisar que no se
+# rompa; no se publica ninguna APK aparte.
 on:
   workflow_dispatch:
     inputs:
@@ -13,7 +14,7 @@ on:
         description: URL de la web publicada en Vercel, sin / al final (ej. https://rito.vercel.app)
         required: false
   push:
-    branches: [develop, main, 'feature/**']
+    branches: [develop]
     paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml]
   pull_request:
     paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml]
@@ -86,12 +87,12 @@ jobs:
           path: rito.apk
           retention-days: 14
 
-  # Solo en push a develop y main (no en PR ni en ejecuciones manuales) deja la APK en el release "apk":
+  # Solo en push a develop (no en PR ni en ejecuciones manuales) deja la APK en el release "apk":
   # https://github.com/<repo>/releases/download/apk/rito.apk
   publicar:
     name: Publicar enlace directo
     needs: apk
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -105,17 +106,10 @@ jobs:
           REPO: ${{ github.repository }}
           VERSION: ${{ needs.apk.outputs.version }}
           BUILD: ${{ github.run_number }}
-          RAMA: ${{ github.ref_name }}
         run: |
-          if [ "$RAMA" = develop ] || [ "$RAMA" = main ]; then
-            TAG=apk
-            TITULO="Rito APK v$VERSION ($BUILD)"
-            NOTAS="APK de depuración de Rito, versión $VERSION, compilación $BUILD (commit ${GITHUB_SHA::7}). Se reemplaza con cada cambio en develop o main. La versión se ve en la app, arriba a la derecha del chat."
-          else
-            TAG=apk-pruebas
-            TITULO="Rito APK de pruebas v$VERSION ($BUILD)"
-            NOTAS="APK de pruebas de la rama $RAMA, versión $VERSION, compilación $BUILD (commit ${GITHUB_SHA::7}). No es la estable: la estable está en el release apk. La versión se ve en la app, arriba a la derecha del chat."
-          fi
+          TAG=apk
+          TITULO="Rito APK v$VERSION ($BUILD)"
+          NOTAS="APK de Rito, versión $VERSION, compilación $BUILD (commit ${GITHUB_SHA::7}). Es la misma versión que la web publicada en Vercel desde develop y se reemplaza con cada cambio en develop. La versión se ve en la app, arriba a la derecha del chat."
           gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$REPO" --prerelease \
             --target "$GITHUB_SHA" --title "$TITULO" --notes "$NOTAS"
           gh release upload "$TAG" rito.apk -R "$REPO" --clobber
