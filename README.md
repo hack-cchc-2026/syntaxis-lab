@@ -1,82 +1,83 @@
-# Syntaxis Lab
+# Rito: el estado de pago se arma solo
 
-Repositorio del equipo **Syntaxis Lab** en el Hack 2026 CChC (18 al 20 de diciembre de 2026).
+Prototipo para Hack CChC 2026. Idea central: **confeccionar un estado de pago (EDP) cuesta 0 horas hombre; las personas solo revisan.**
+Rito es el amigo de obra del capataz: recibe fotos y frases por chat, marca el avance y arma el EDP sin planillas.
+Obra sintética de montaje industrial (Planta Concentradora Sur, ficticia). Todos los datos son inventados.
 
-**Track:** Agentes para la obra
-
-## EDP 0 HH
-
-Agente que arma el estado de pago (EDP) de una obra de montaje industrial a partir de los avances que informan los capataces desde terreno. Confeccionar el EDP cuesta 0 HH: las personas solo revisan y aprueban.
-
-- **Producto:** [docs/PRD.md](docs/PRD.md)
-- **Requisitos de software:** [docs/SRS.md](docs/SRS.md)
-- **Trabajo por persona e issues:** [docs/issues.md](docs/issues.md)
-- **Cambios en curso (OpenSpec):** [openspec/changes](openspec/changes)
-- **Decisiones de arquitectura:** [docs/adr](docs/adr) (React y Expo frente a Angular; dirección A con Tailwind)
-- **Diseño:** tokens en [design/tokens.json](design/tokens.json); el asistente de la app se llama Rito ([design/avatar](design/avatar))
-
-## Cómo trabajamos
-
-Usamos [OpenSpec](https://github.com/Fission-AI/OpenSpec) con *changes*: cada funcionalidad tiene su propuesta, specs, diseño y tareas en `openspec/changes/<change>/`. Cada issue de GitHub apunta a un change y a los requisitos (RF) del SRS.
+## Cómo correrlo (todo local, con Docker)
 
 ```bash
-npm install -g @fission-ai/openspec   # una vez
-openspec list                         # changes activos
-openspec show add-auth-roles          # ver un change
-openspec validate --all               # validar specs
-openspec archive add-auth-roles       # al terminar un change
+docker compose up --build
 ```
 
-Para cambiar colores, tipografía o tamaños: edita `design/tokens.json` y corre `node scripts/tokens.mjs`.
+Abre http://localhost:8000. Funciona sin internet una vez construida la imagen (las tipografías van incluidas).
+Abajo a la izquierda, el botón de la IA (dice "IA simulada" mientras no hay key): eliges modelo (Opus 5.5 por defecto, Sonnet 5.5, Haiku 5.5 u otro id), esfuerzo (low a max) y pegas la API key de Anthropic.
 
-### Ramas (gitflow)
+Sobre la API key:
+- Se ingresa en el panel y queda **solo en la memoria del servidor** mientras corre. No se escribe en disco ni vuelve al navegador.
+- Alternativa: copia `.env.example` como `.env` y pon ahí la key. `.env` está en `.gitignore` y `.dockerignore`, así que no se versiona ni entra a la imagen.
+- Sin key, todo funciona en **modo simulado** (reglas fijas), útil para ensayar sin gastar.
 
-- `main`: lo que se presenta. Solo recibe merges desde `release/*` o `hotfix/*`.
-- `develop`: integración. Todo entra por PR con CI en verde.
-- `feature/<tema>`: una rama por tarea o grupo de tareas de un change, creada desde `develop` (por ejemplo `feature/base-monorepo`, `feature/edp-motor`).
-- `release/<versión>` antes de la demo y `hotfix/<tema>` para arreglos urgentes sobre `main`.
-- Los PR se integran con merge commit (sin squash) para poder revertir un PR completo con `git revert -m 1 <merge>`.
+Sin Docker: `pip install -r backend/requirements.txt`, luego `cd frontend && npm install && npm run build`, y desde `backend/`: `uvicorn app.main:app --port 8000`.
+Para desarrollar el frontend con recarga: `npm run dev` en `frontend/` (puerto 5173, usa el backend en 8000).
 
-## Desarrollo local
+## Diseño: dirección A "Plano técnico" con Tailwind
 
-Requisitos: Node 22 con pnpm 10, Python 3.12 con [uv](https://docs.astral.sh/uv/), Docker (para Supabase local).
+- **Tokens editables en un solo archivo: `design/tokens.json`** (colores, tipografías IBM Plex Sans y Plex Sans Condensed, tamaños y radios). Después de editarlo corre `node scripts/tokens.mjs`: genera `design/build/theme.css`, el tema de Tailwind 4. Cada token queda como clase (`bg-primary`, `text-ink-2`, `font-condensed`, `rounded-md`) y como variable CSS que usa `frontend/src/styles.css`.
+- `frontend/src/index.css` ordena las capas: tema y utilidades de Tailwind, tipografías locales (@fontsource), el tema generado y los estilos de la app.
+- Barra lateral oscura con los roles, encabezados con grilla de plano, botones casi rectos, azul `primary` para acciones y amarillo casco `accent` para destacados. Detalle en `docs/adr/0002-direccion-a-tailwind.md`.
 
-```bash
-pnpm install                        # web, app y shared
-npx supabase start                  # Postgres, Auth y Storage locales (Docker)
-cp backend/.env.example backend/.env
-cd backend && uv sync && uv run alembic upgrade head
-uv run uvicorn app.main:app --reload    # API en http://127.0.0.1:8000/docs
-pnpm dev:web                        # web en http://localhost:5173
-pnpm dev:mobile                     # app con Expo Go (ver mobile/.env.example)
-```
+## Rito y los permisos del capataz
 
-O el backend en Docker, con Supabase ya levantado: `docker compose up --build`.
+- Rito aparece en el chat del capataz con una pose según el momento: saluda (inicio de turno), piensa (mientras la IA revisa), celebra (tarea cerrada), lluvia (no se avanzó por clima) y pide foto (falta evidencia). Imágenes en `frontend/src/assets/rito/`, lógica en `frontend/src/rito.js`.
+- **El capataz nunca ve montos ni el estado de pago.** Su vista y las respuestas del agente hablan solo de avance, tareas, evidencia y metas del turno. El prompt del agente de terreno lo prohíbe y a la IA no se le pasan los valores de las tareas en esa conversación. Los montos los ven oficina técnica, mandante y gerencia.
 
-El PDF del EDP usa WeasyPrint, que necesita Pango. En Linux: `apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0`. En Windows, instala GTK con MSYS2 (`pacman -S mingw-w64-x86_64-pango`) y define `WEASYPRINT_DLL_DIRECTORIES=C:\msys64\mingw64\bin`, o usa el backend en Docker. Sin Pango la API funciona igual y solo la descarga del PDF responde 503.
+## Qué muestra (una vista por rol)
 
-| Estructura | Contenido |
+| Rol | Qué hace |
 |---|---|
-| `backend/` | FastAPI, SQLAlchemy y Alembic (`alembic/versions`) |
-| `web/` | React + Vite + TypeScript + Tailwind v4 |
-| `mobile/` | Expo SDK 58 (Android) + NativeWind |
-| `shared/` | Roles, módulos, acciones y formatos chilenos compartidos |
-| `design/` | Tokens de diseño y temas generados (`design/build/`) |
-| `supabase/` | Configuración de Supabase local |
+| Capataz | Chat con Rito, tipo WhatsApp, por cuadrilla y turno, con "Tareas de hoy", respuestas rápidas y fotos de prueba. Foto + frase: Rito marca la tarea y sube el avance (sin mostrar montos). Si dice que no pudo avanzar (lluvia, materiales, planos), registra la causa y **propone de inmediato 2 o 3 tareas alternativas** (bajo techo si es clima, o documentos pendientes que liberan cobros). Entrega de turno automática. |
+| Oficina técnica | Modelo BIM de ejemplo (three.js) enlazado al árbol AWP: al pasar por un CWA, CWP o IWP se aísla en 3D, coloreado por avance. Bandeja con lo único que necesita una persona: validar o rechazar avances, causas de no avance, alertas del agente financiero. EDP calculado (p × q con BMP, retención, anticipo, reajuste UF, retenciones por documentos), "Revisar con IA" y **PDF del EDP**. |
+| Mandante | El EDP como documento, partida por partida: aprobar, observar, pedir respaldo o rechazar. Descarga del PDF. |
+| Planificación | Programa Primavera P6 (PBC) a nivel 4, una actividad por IWP, bajado a steps con las sub-etapas de la BMP (SUM/PRE/CON/ENT, % físico y % pago). Importa un `.xer` (trae uno de ejemplo), muestra nuevas actividades y cambios de fecha y los aplica; exporta el `.xer` con los cambios. Programa trisemanal con restricciones y PPC, revisado por IA. Tareas nuevas desde el sistema o desde el chat del capataz, con aprobación de oficina técnica; quedan fuera del PBC hasta que el mandante las autorice. BMP estándar y contrato ficticio. |
+| Ficha del proyecto (clic en el nombre arriba) | Datos del contrato, dirección y ubicación, plano esquemático de la faena, dotación por cuadrilla y turno e indirectos, organigrama de terreno. |
+| War room | Indicadores de plazo (avance, SPI, término proyectado, PPC), costo (CPI, EAC, factor de rendimiento), recursos, seguridad (IF, IG, días sin accidentes), calidad, ingeniería y comercial, con estado y tendencias semanales. |
+| Gerencia | KPIs, curva S, impacto en pesos del atraso, resumen de las 7:30 y chat con la obra en **streaming** con preguntas de seguimiento sugeridas. |
 
-Chequeos (los mismos del CI): `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build:web` y, en `backend/`, `uv run ruff check .` y `uv run pytest`. Las pruebas de migraciones usan una base aparte en `TEST_DATABASE_URL`.
+Mientras la IA trabaja, un panel muestra cada paso ("Identifiqué al capataz", "Cargué 10 tareas", "Claude está escribiendo… 300 caracteres") y el texto aparece de a poco.
 
-Cada pantalla pasa por el subagente `revisor-ui-ux` (`.claude/agents/revisor-ui-ux.md`) antes de cerrarse.
+Regla de diseño: **el LLM interpreta, el código calcula.** Ningún monto sale del modelo.
 
-Para crear los issues en GitHub (todavía no; cuando el equipo lo decida, requiere `gh auth login`):
+## Guion sugerido de demo (5 pasos, está en la misma pantalla)
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\crear-issues.ps1
-```
+1. Capataz: elige la foto de las vigas y escribe "listas las vigas del eje B izadas".
+2. Escribe "No pudimos avanzar hoy por lluvia": el agente registra la causa y propone tareas; elige una.
+3. Oficina técnica: revisa la bandeja y "Revisar con IA" el EDP; pide el protocolo faltante.
+4. Mandante: aprueba, observa una partida y descarga el PDF.
+5. Gerencia: "¿Cuánto facturamos este mes y cuánto ahorramos en factoring?".
 
-## Reglas del repo
+El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
 
-- El repositorio es público: **solo datos sintéticos**. Nunca nombres, códigos ni montos reales de mandantes, contratos o personas.
-- Nada de secretos en git: las claves van en `.env` (ignorado).
-- El LLM interpreta y el código calcula: ningún monto sale del modelo.
-- El capataz no ve el estado de pago ni montos; solo informa y controla avances.
+## Pruebas
+
+- `cd frontend && npm test`: recorre el flujo del capataz en modo simulado y falla si a su chat llega un monto, el EDP o la palabra cobro (RF-ROL-07, RF-MOV-11).
+- `cd backend && pip install -r requirements-dev.txt && pytest`: la API key nunca vuelve al navegador y el servidor no entrega archivos fuera de la app.
+- La CI (`.github/workflows/ci.yml`) corre ambas, revisa que `design/build/theme.css` esté al día, compila la web y construye la imagen Docker.
+
+## Estructura
+
+- `frontend/src/standalone/api.js`: lógica de la demo (agentes, prompts, motor AWP, curva S, EDP) que corre en el navegador.
+- `frontend/src/App.jsx`, `styles.css`, `lib.js` (PDF con jsPDF, streaming), `Md.jsx`: interfaz React.
+- `design/tokens.json` → `design/build/theme.css` (con `node scripts/tokens.mjs`) y `frontend/src/index.css`: tokens de diseño y Tailwind.
+- `design/avatar/`: fuentes del avatar Rito (poses en alta resolución e ícono Android).
+- `docs/`: PRD, SRS y decisiones de arquitectura (`docs/adr/`). `openspec/`: changes de la metodología SDD.
+- `backend/app/main.py`: `/api/llm` (puente de streaming a Claude, SSE) y `/api/settings` (modelo, esfuerzo, API key solo en memoria).
+- `backend/app/llm.py`: cliente de Claude (modelo y esfuerzo configurables, pensamiento adaptativo, fallback del servidor ante rechazos).
+- `backend/app/data.py`, `engine.py`, `agents.py`: versión Python original del motor y los agentes (de referencia; `seed.json` se genera desde `data.py`).
+- `samples/`: fotos sintéticas de prueba.
+
+Estado en memoria del navegador: recargar la página vuelve al inicio. Para producción: Postgres, bot real de Telegram/WhatsApp y almacenamiento de fotos. El sistema anterior con Supabase, login y app Expo quedó en la rama `archivo/sistema-supabase` (ver `docs/adr/0004-demo-rito-local.md`).
+
+## Versión web sin instalar nada
+
+`npm run build -- --mode standalone` (en `frontend/`) genera `dist-standalone/index.html`, un solo archivo donde la lógica del backend corre en el navegador (`src/standalone/api.js`, con los datos de `seed.json`). Si cambias `backend/app/data.py`, regenera `seed.json`.
