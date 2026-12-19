@@ -11,6 +11,14 @@ class Settings(BaseSettings):
     # Postgres de Supabase local (`supabase start`) por defecto.
     database_url: str = "postgresql+psycopg://postgres:postgres@127.0.0.1:54322/postgres"
     supabase_url: str = "http://127.0.0.1:54321"
+    # Emisor de los JWT. Por defecto {supabase_url}/auth/v1; en Docker se fija aparte porque
+    # el contenedor llega a Supabase por otra dirección que la que firma los tokens.
+    supabase_jwt_issuer: str | None = None
+    # Solo para proyectos de Supabase con firma HS256 heredada. Supabase local firma con ES256
+    # y la API valida con las claves públicas (JWKS).
+    supabase_jwt_secret: str | None = None
+    # Solo para la semilla (crea usuarios sintéticos en Supabase Auth). Nunca en la web ni la app.
+    supabase_service_role_key: str | None = None
     # Lista JSON, por ejemplo ["http://localhost:5173"].
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     # Sin key la demo corre en modo simulado (RNF-02).
