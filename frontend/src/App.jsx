@@ -201,7 +201,7 @@ export default function App() {
 
         {err && <div className="banner err" role="alert">{err}<button className="link" onClick={() => setErr('')}>Cerrar</button></div>}
 
-        <main className="main">
+        <main className={'main' + (['ot', 'plan', 'war'].includes(rol) ? ' con-fab' : '')}>
           {rol === 'capataz' && <Capataz />}
           {rol === 'ot' && <Oficina />}
           {rol === 'plan' && <Planificacion />}
@@ -1085,11 +1085,33 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   const [live, setLive] = useState(null)
   const end = useRef(null)
   const pregunta = useRef(null)
+  const titulo = useRef(null)
+  const panel = useRef(null)
   const voz = useNotaDeVoz()
   const busy = act?.path === '/api/gerencia'
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [s.chat_gerencia.length, live])
-  // Al abrir el chat flotante, el foco va a la pregunta (en pantallas táctiles no, para no abrir el teclado)
-  useEffect(() => { if (flotante && window.matchMedia?.('(pointer: fine)').matches) pregunta.current?.focus() }, [flotante])
+  // Al abrir el chat flotante, el foco va a la pregunta; en pantallas táctiles va al título, para no abrir el teclado
+  useEffect(() => {
+    if (!flotante) return
+    const fino = window.matchMedia?.('(pointer: fine)').matches
+    ;(fino ? pregunta : titulo).current?.focus()
+  }, [flotante])
+  // Escape cierra el chat flotante aunque el foco esté en la página. Si hay una nota de voz en curso, primero la
+  // descarta; con un diálogo o una foto abierta no hace nada. El foco vuelve al botón solo si estaba en el chat.
+  const actual = useRef(null)
+  actual.current = { voz, onClose }
+  useEffect(() => {
+    if (!flotante) return
+    const alTeclear = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (document.querySelector('.modal, .lightbox')) return
+      const { voz: v, onClose: cerrar } = actual.current
+      if (v.grabando) { v.cancelar(); return }
+      cerrar(panel.current?.contains(document.activeElement))
+    }
+    document.addEventListener('keydown', alTeclear)
+    return () => document.removeEventListener('keydown', alTeclear)
+  }, [flotante])
   const ask = async (text) => {
     if (busy) return
     const audio = voz.grabando ? await voz.terminar() : null
@@ -1107,8 +1129,8 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
     ? `Hola. Tengo la bandeja, el EDP, el programa y los documentos. Hoy hay **${s.bandeja_total} ${s.bandeja_total === 1 ? 'cosa' : 'cosas'} por revisar** y ${protocolos} ${protocolos === 1 ? 'protocolo que retiene' : 'protocolos que retienen'} cobro. ¿Partimos por ahí?`
     : `Hola. Tengo el avance, los costos, la seguridad, el EDP y el programa. Hoy destaco dos cosas: vamos **${k.dias_desfase_hoy} días detrás**, sobre todo por mecánica, y el EDP N° 3 puede salir el mismo día de corte por **${mm(s.edp.totales.neto)}**. ¿Por dónde partimos?`
   return (
-    <aside className={'ger-chat card' + (flotante ? ' flot' : '')} aria-label="Chat con Rito" onKeyDown={(e) => { if (flotante && e.key === 'Escape') onClose() }}>
-      <div className="card-h"><h3 className="chat-rito"><img src={RITO_LOGO} alt="" />Pregúntale a Rito</h3>{flotante && <button className="btn icon sm" aria-label="Cerrar chat" onClick={onClose}><Icon n="x" s={16} /></button>}</div>
+    <aside ref={panel} className={'ger-chat card' + (flotante ? ' flot' : '')} aria-label="Chat con Rito">
+      <div className="card-h"><h3 ref={titulo} tabIndex={flotante ? -1 : undefined} className="chat-rito"><img src={RITO_LOGO} alt="" />Pregúntale a Rito</h3>{flotante && <button className="btn icon sm" aria-label="Cerrar chat" onClick={() => onClose(true)}><Icon n="x" s={16} /></button>}</div>
       <div className="gchat">
         {s.chat_gerencia.length === 0 && !live && <div className="gmsg assistant"><Md text={saludo} /></div>}
         {s.chat_gerencia.map((m, i) => <div key={i} className={'gmsg ' + m.role}>{m.role === 'user' ? <>
@@ -1129,7 +1151,7 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
           <Grabando voz={voz} />
         </> : <>
           <label className="clip" title="Adjuntar foto, video, PDF o Excel"><Icon n="clip" /><input type="file" accept={ACEPTA} multiple aria-label="Adjuntar archivos" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
-          <input ref={pregunta} id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
+          <input ref={pregunta} id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} aria-label="Tu pregunta para Rito" placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
         </>}
         {!voz.grabando && !q && !files.length && vozDisponible
           ? <button className="sendbtn" aria-label="Grabar nota de voz" disabled={busy} onClick={voz.grabar}><Icon n="mic" /></button>
@@ -1138,17 +1160,18 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
     </aside>
   )
 }
-// Botón flotante: solo la cara de Rito. Al cerrar el chat, el foco vuelve al botón.
+// Botón flotante: solo la cara de Rito (el title le da nombre y tooltip). Al cerrar el chat desde adentro, el foco
+// vuelve al botón; si se cerró con Escape mientras el foco estaba en la página, se queda donde estaba.
 function ChatFlotante({ rol }) {
   const [open, setOpen] = useState(false)
   const fab = useRef(null)
-  const estabaAbierto = useRef(false)
+  const devolverFoco = useRef(false)
   useEffect(() => {
-    if (!open && estabaAbierto.current) fab.current?.focus()
-    estabaAbierto.current = open
+    if (!open && devolverFoco.current) { devolverFoco.current = false; fab.current?.focus() }
   }, [open])
-  return open ? <ChatObra rol={rol} flotante onClose={() => setOpen(false)} />
-    : <button ref={fab} className="fab" aria-label="Pregúntale a Rito" title="Pregúntale a Rito" onClick={() => setOpen(true)}><img src={RITO_LOGO} alt="" /></button>
+  const cerrar = (volver) => { devolverFoco.current = Boolean(volver); setOpen(false) }
+  return open ? <ChatObra rol={rol} flotante onClose={cerrar} />
+    : <button ref={fab} className="fab" title="Pregúntale a Rito" onClick={() => setOpen(true)}><img src={RITO_LOGO} alt="" /></button>
 }
 
 /* ============================================================ FICHA DEL PROYECTO */

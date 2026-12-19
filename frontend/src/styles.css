@@ -426,7 +426,12 @@ h4 { font-size: 15px }
 .ctip { font-size: 12.5px; color: var(--soft); margin-top: 4px }
 .ger-chat > .card-h { padding: 0 16px }
 .ger-chat.flot { position: fixed; top: auto; max-height: none; right: 20px; bottom: 20px; width: min(420px, calc(100vw - 24px)); height: min(640px, calc(100vh - 110px)); z-index: 30; box-shadow: 0 10px 40px rgba(0, 0, 0, .22); display: flex; flex-direction: column }
-.ger-chat.flot .gchat { flex: 1; min-height: 0 }
+.ger-chat.flot .gchat { flex: 1 1 0; min-height: calc(var(--spacing) * 24) }
+/* En pantallas bajas (celular horizontal, zoom 400 %) el panel se desplaza con el título fijo, para que la X y la pregunta sigan al alcance */
+.ger-chat.flot { overflow-y: auto; overscroll-behavior: contain }
+@supports (height: 100dvh) { .ger-chat.flot { height: min(640px, calc(100dvh - 110px)) } }
+.ger-chat.flot { padding-top: 0 }
+.ger-chat.flot > .card-h { position: sticky; top: 0; z-index: 1; margin: 0; padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4) calc(var(--spacing) * 2); background: var(--card) }
 .btn.icon.sm { min-height: 32px; width: 32px; padding: 0 }
 @media (max-width: 760px) {
   .bim { grid-template-columns: 1fr }
@@ -770,9 +775,12 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .chat-rito { display: flex; align-items: center; gap: calc(var(--spacing) * 2) }
 .chat-rito img { width: calc(var(--spacing) * 8); height: calc(var(--spacing) * 8); border-radius: 50%; flex: none }
 /* Botón flotante: solo la cara de Rito, redonda, con anillo blanco para que se separe de cualquier fondo */
-.fab { position: fixed; right: calc(var(--spacing) * 5); bottom: calc(var(--spacing) * 5); z-index: 30; display: block; width: calc(var(--spacing) * 16); height: calc(var(--spacing) * 16); padding: 0; border: 3px solid var(--color-on-primary); border-radius: 50%; overflow: hidden; background: var(--primary); box-shadow: 0 6px 24px rgba(0, 0, 0, .22); cursor: pointer; transition: transform .15s ease, box-shadow .15s ease }
+.fab { position: fixed; right: calc(var(--spacing) * 5); bottom: calc(var(--spacing) * 5); z-index: 30; display: block; width: calc(var(--spacing) * 16); height: calc(var(--spacing) * 16); padding: 0; border: 2px solid var(--color-on-primary); border-radius: 50%; overflow: hidden; background: var(--primary); box-shadow: 0 6px 24px color-mix(in srgb, var(--color-ink) 22%, transparent); cursor: pointer; transition: transform .15s ease, box-shadow .15s ease }
 .fab img { display: block; width: 100%; height: 100%; object-fit: cover }
-.fab:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0, 0, 0, .28) }
-.fab:focus-visible { outline-offset: 3px }
+.fab:hover { transform: translateY(-2px); box-shadow: 0 10px 28px color-mix(in srgb, var(--color-ink) 28%, transparent) }
+.fab:focus-visible { outline-color: var(--color-focus); outline-offset: 0 }
+/* Espacio para que el botón no tape lo último de la vista */
+.main.con-fab { padding-bottom: calc(var(--spacing) * 24) }
+html:has(.fab) { scroll-padding-bottom: calc(var(--spacing) * 24) }
 @media (max-width: 520px) { .fab { right: calc(var(--spacing) * 4); bottom: calc(var(--spacing) * 4); width: calc(var(--spacing) * 14); height: calc(var(--spacing) * 14) } .ger-chat.flot { right: calc(var(--spacing) * 3); bottom: calc(var(--spacing) * 3) } }
 @media (prefers-reduced-motion: reduce) { .fab { transition: none } .fab:hover { transform: none } }
