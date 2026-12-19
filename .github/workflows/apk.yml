@@ -2,7 +2,8 @@ name: APK Android
 
 # Compila la app Android de Rito (Capacitor) y la deja como artefacto descargable del run.
 # La app trae la web adentro y pide Claude a la versión publicada: su URL sale de la entrada api_url
-# o de la variable del repositorio RITO_API_URL. Sin URL, la app corre en modo simulado.
+# o de la variable del repositorio RITO_API_URL; si no hay ninguna, usa https://syntaxis-lab.vercel.app.
+# El runner de GitHub ya trae el Android SDK (ANDROID_HOME) con las licencias aceptadas.
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +28,7 @@ jobs:
     name: APK de depuración
     runs-on: ubuntu-latest
     env:
-      VITE_API_BASE: ${{ inputs.api_url || vars.RITO_API_URL }}
+      VITE_API_BASE: ${{ inputs.api_url || vars.RITO_API_URL || 'https://syntaxis-lab.vercel.app' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -41,7 +42,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
       - name: Web compilada para el teléfono
         run: npm ci && npm run build
         working-directory: frontend
