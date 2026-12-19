@@ -1,0 +1,291 @@
+[
+  {
+    "title": "Base: monorepo, CI y Supabase local",
+    "frente": "Persona 1: backend y plataforma",
+    "labels": [
+      "backend",
+      "plataforma",
+      "prioridad: debe"
+    ],
+    "change": "add-auth-roles",
+    "rfs": "—",
+    "tasks": "1.1 a 1.4",
+    "criterio": "`docker compose up` levanta el backend, `supabase start` levanta Postgres y Auth, y el CI pasa en un PR vacío.",
+    "depende": "",
+    "body": "**Frente:** Persona 1: backend y plataforma\n\n**Change de OpenSpec:** `openspec/changes/add-auth-roles` (tareas 1.1 a 1.4 de `tasks.md`)\n\n**Requisitos:** — (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** `docker compose up` levanta el backend, `supabase start` levanta Postgres y Auth, y el CI pasa en un PR vacío.\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Login con Google y con correo y clave (sin doble factor)",
+    "frente": "Persona 1: backend y plataforma",
+    "labels": [
+      "backend",
+      "web",
+      "prioridad: debe"
+    ],
+    "change": "add-auth-roles",
+    "rfs": "RF-AUT-01 a RF-AUT-04",
+    "tasks": "2.1 a 2.4",
+    "criterio": "Una persona registrada entra con Google y con correo/clave en la web; una cuenta desconocida ve el mensaje de acceso denegado.",
+    "depende": "Base",
+    "body": "**Frente:** Persona 1: backend y plataforma\n\n**Change de OpenSpec:** `openspec/changes/add-auth-roles` (tareas 2.1 a 2.4 de `tasks.md`)\n\n**Requisitos:** RF-AUT-01 a RF-AUT-04 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Una persona registrada entra con Google y con correo/clave en la web; una cuenta desconocida ve el mensaje de acceso denegado.\n\n**Depende de:** Base\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Roles, permisos, perfiles y GET /me",
+    "frente": "Persona 1: backend y plataforma",
+    "labels": [
+      "backend",
+      "prioridad: debe"
+    ],
+    "change": "add-auth-roles",
+    "rfs": "RF-ROL-01 a RF-ROL-05, RF-ROL-07",
+    "tasks": "3.1 a 3.4",
+    "criterio": "Pruebas de 403 por rol y módulo pasan; el capataz no recibe montos ni accede a EDP; el mandante no ve contratos ajenos.",
+    "depende": "Login",
+    "body": "**Frente:** Persona 1: backend y plataforma\n\n**Change de OpenSpec:** `openspec/changes/add-auth-roles` (tareas 3.1 a 3.4 de `tasks.md`)\n\n**Requisitos:** RF-ROL-01 a RF-ROL-05, RF-ROL-07 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Pruebas de 403 por rol y módulo pasan; el capataz no recibe montos ni accede a EDP; el mandante no ve contratos ajenos.\n\n**Depende de:** Login\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Pantalla de administración de usuarios, roles y permisos",
+    "frente": "Persona 1: backend y plataforma",
+    "labels": [
+      "web",
+      "prioridad: debe"
+    ],
+    "change": "add-auth-roles",
+    "rfs": "RF-ROL-02, RF-ROL-06",
+    "tasks": "3.5",
+    "criterio": "El administrador invita personas, asigna perfiles y edita la matriz; el cambio aplica en la request siguiente y queda auditado.",
+    "depende": "Roles; Diseño: tokens de la dirección A",
+    "body": "**Frente:** Persona 1: backend y plataforma\n\n**Change de OpenSpec:** `openspec/changes/add-auth-roles` (tareas 3.5 de `tasks.md`)\n\n**Requisitos:** RF-ROL-02, RF-ROL-06 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** El administrador invita personas, asigna perfiles y edita la matriz; el cambio aplica en la request siguiente y queda auditado.\n\n**Depende de:** Roles; Diseño: tokens de la dirección A\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "API de mantenedores: empresas, proyectos, contratos, partidas, cuadrillas, turnos y personas",
+    "frente": "Persona 1: backend y plataforma",
+    "labels": [
+      "backend",
+      "prioridad: debe"
+    ],
+    "change": "add-master-data",
+    "rfs": "RF-MAN-01 a RF-MAN-10",
+    "tasks": "1.1 a 1.3",
+    "criterio": "CRUD con permisos, eliminación lógica y validación de RUT, con pruebas.",
+    "depende": "Roles",
+    "body": "**Frente:** Persona 1: backend y plataforma\n\n**Change de OpenSpec:** `openspec/changes/add-master-data` (tareas 1.1 a 1.3 de `tasks.md`)\n\n**Requisitos:** RF-MAN-01 a RF-MAN-10 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** CRUD con permisos, eliminación lógica y validación de RUT, con pruebas.\n\n**Depende de:** Roles\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "BMP: API, versionado y plantillas estándar",
+    "frente": "Persona 1: backend y plataforma",
+    "labels": [
+      "backend",
+      "prioridad: debe"
+    ],
+    "change": "add-master-data",
+    "rfs": "RF-BMP-01 a RF-BMP-05",
+    "tasks": "1.4, 1.5",
+    "criterio": "No se guarda una BMP cuyos % de pago no suman 100; un EDP enviado conserva su versión de BMP.",
+    "depende": "API de mantenedores",
+    "body": "**Frente:** Persona 1: backend y plataforma\n\n**Change de OpenSpec:** `openspec/changes/add-master-data` (tareas 1.4, 1.5 de `tasks.md`)\n\n**Requisitos:** RF-BMP-01 a RF-BMP-05 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** No se guarda una BMP cuyos % de pago no suman 100; un EDP enviado conserva su versión de BMP.\n\n**Depende de:** API de mantenedores\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Pantallas de mantenedores y editor de BMP",
+    "frente": "Persona 1: backend y plataforma",
+    "labels": [
+      "web",
+      "prioridad: debe"
+    ],
+    "change": "add-master-data",
+    "rfs": "RF-MAN-*, RF-BMP-01 a RF-BMP-04",
+    "tasks": "3.1 a 3.3",
+    "criterio": "Oficina técnica hace el CRUD de punta a punta y edita una BMP con suma de % en vivo.",
+    "depende": "API de mantenedores; BMP; Diseño: tokens de la dirección A",
+    "body": "**Frente:** Persona 1: backend y plataforma\n\n**Change de OpenSpec:** `openspec/changes/add-master-data` (tareas 3.1 a 3.3 de `tasks.md`)\n\n**Requisitos:** RF-MAN-*, RF-BMP-01 a RF-BMP-04 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Oficina técnica hace el CRUD de punta a punta y edita una BMP con suma de % en vivo.\n\n**Depende de:** API de mantenedores; BMP; Diseño: tokens de la dirección A\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Semilla sintética de la obra de demo",
+    "frente": "Persona 1: backend y plataforma",
+    "labels": [
+      "backend",
+      "datos",
+      "prioridad: debe"
+    ],
+    "change": "add-master-data",
+    "rfs": "RNF-04",
+    "tasks": "2.1",
+    "criterio": "Tras `supabase db reset` la web muestra la obra ficticia completa (contrato, 43 partidas, cuadrillas por turno, AWP, usuarios por rol). Cero datos reales.",
+    "depende": "API de mantenedores",
+    "body": "**Frente:** Persona 1: backend y plataforma\n\n**Change de OpenSpec:** `openspec/changes/add-master-data` (tareas 2.1 de `tasks.md`)\n\n**Requisitos:** RNF-04 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Tras `supabase db reset` la web muestra la obra ficticia completa (contrato, 43 partidas, cuadrillas por turno, AWP, usuarios por rol). Cero datos reales.\n\n**Depende de:** API de mantenedores\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Diseño: conectar tokens de la dirección A (Tailwind) y componentes base",
+    "frente": "Persona 2: web",
+    "labels": [
+      "web",
+      "móvil",
+      "diseño",
+      "prioridad: debe"
+    ],
+    "change": "add-web-design-system",
+    "rfs": "RF-UI-01, RNF-06",
+    "tasks": "1.3, 2.1",
+    "criterio": "La web y la app usan los temas de `design/build/` (Tailwind v4 y NativeWind); cambiar `color.primary` en `design/tokens.json` y correr `node scripts/tokens.mjs` cambia ambos; página `/dev/componentes` con los componentes base, foco visible y revisión del agente `revisor-ui-ux` sin bloqueantes.",
+    "depende": "",
+    "body": "**Frente:** Persona 2: web\n\n**Change de OpenSpec:** `openspec/changes/add-web-design-system` (tareas 1.3 y 2.1 de `tasks.md`)\n\n**Requisitos:** RF-UI-01, RNF-06 (ver `docs/SRS.md`)\n\n**Decisiones:** `docs/adr/0001-react-y-expo.md`, `docs/adr/0002-direccion-a-tailwind.md`\n\n**Criterio de aceptación:** La web y la app usan los temas de `design/build/` (Tailwind v4 y NativeWind); cambiar `color.primary` en `design/tokens.json` y correr `node scripts/tokens.mjs` cambia ambos; página `/dev/componentes` con los componentes base, foco visible y revisión del agente `revisor-ui-ux` sin bloqueantes.\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "App shell web: navegación por rol, selector de proyecto y asistente global",
+    "frente": "Persona 2: web",
+    "labels": [
+      "web",
+      "prioridad: debe"
+    ],
+    "change": "add-web-design-system",
+    "rfs": "RF-UI-02, RF-UI-03, RF-ROL-04",
+    "tasks": "2.2, 2.3",
+    "criterio": "El menú cambia según el rol y el proyecto; el asistente responde con el contexto de la pantalla.",
+    "depende": "Roles; Diseño: tokens de la dirección A",
+    "body": "**Frente:** Persona 2: web\n\n**Change de OpenSpec:** `openspec/changes/add-web-design-system` (tareas 2.2, 2.3 de `tasks.md`)\n\n**Requisitos:** RF-UI-02, RF-UI-03, RF-ROL-04 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** El menú cambia según el rol y el proyecto; el asistente responde con el contexto de la pantalla.\n\n**Depende de:** Roles; Diseño: tokens de la dirección A\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Programa: prueba de concepto de SVAR Gantt y backend (CRUD, CPM, ciclos, simulación)",
+    "frente": "Persona 2: web",
+    "labels": [
+      "backend",
+      "web",
+      "prioridad: debe"
+    ],
+    "change": "add-schedule-gantt",
+    "rfs": "RF-PRG-02, RF-PRG-04, RF-PRG-07, RF-PRG-08, RF-PRG-12",
+    "tasks": "1.1 a 1.5",
+    "criterio": "Pruebas de CPM con resultado conocido, ciclo rechazado con 422 y simulación de impacto del caso IWP-214.",
+    "depende": "API de mantenedores",
+    "body": "**Frente:** Persona 2: web\n\n**Change de OpenSpec:** `openspec/changes/add-schedule-gantt` (tareas 1.1 a 1.5 de `tasks.md`)\n\n**Requisitos:** RF-PRG-02, RF-PRG-04, RF-PRG-07, RF-PRG-08, RF-PRG-12 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Pruebas de CPM con resultado conocido, ciclo rechazado con 422 y simulación de impacto del caso IWP-214.\n\n**Depende de:** API de mantenedores\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Pantalla Programa: Gantt editable con filtros, ruta crítica y vista previa de impacto",
+    "frente": "Persona 2: web",
+    "labels": [
+      "web",
+      "prioridad: debe"
+    ],
+    "change": "add-schedule-gantt",
+    "rfs": "RF-PRG-01 a RF-PRG-08",
+    "tasks": "2.1 a 2.4",
+    "criterio": "Planificación crea, arrastra y edita tareas con predecesoras y responsables; filtra por cuadrilla y ruta crítica; ve el impacto antes de guardar.",
+    "depende": "Programa: backend; Diseño",
+    "body": "**Frente:** Persona 2: web\n\n**Change de OpenSpec:** `openspec/changes/add-schedule-gantt` (tareas 2.1 a 2.4 de `tasks.md`)\n\n**Requisitos:** RF-PRG-01 a RF-PRG-08 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Planificación crea, arrastra y edita tareas con predecesoras y responsables; filtra por cuadrilla y ruta crítica; ve el impacto antes de guardar.\n\n**Depende de:** Programa: backend; Diseño\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Importar y exportar .xer de Primavera P6",
+    "frente": "Persona 2: web",
+    "labels": [
+      "backend",
+      "web",
+      "prioridad: debería"
+    ],
+    "change": "add-schedule-gantt",
+    "rfs": "RF-PRG-09",
+    "tasks": "1.6, 2.5",
+    "criterio": "Se importa el .xer de ejemplo con vista previa de cambios y se exporta con los cambios aplicados.",
+    "depende": "Programa: backend",
+    "body": "**Frente:** Persona 2: web\n\n**Change de OpenSpec:** `openspec/changes/add-schedule-gantt` (tareas 1.6, 2.5 de `tasks.md`)\n\n**Requisitos:** RF-PRG-09 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Se importa el .xer de ejemplo con vista previa de cambios y se exporta con los cambios aplicados.\n\n**Depende de:** Programa: backend\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Bandeja de revisión de OT, PDF del EDP y portal del mandante",
+    "frente": "Persona 2: web",
+    "labels": [
+      "web",
+      "backend",
+      "prioridad: debe"
+    ],
+    "change": "add-edp-review",
+    "rfs": "RF-EDP-02 a RF-EDP-08",
+    "tasks": "3.1 a 3.4",
+    "criterio": "OT revisa solo las partidas bajo el umbral, valida en lote, descarga el PDF y envía; el mandante decide por partida en su portal.",
+    "depende": "Motor de EDP; Diseño",
+    "body": "**Frente:** Persona 2: web\n\n**Change de OpenSpec:** `openspec/changes/add-edp-review` (tareas 3.1 a 3.4 de `tasks.md`)\n\n**Requisitos:** RF-EDP-02 a RF-EDP-08 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** OT revisa solo las partidas bajo el umbral, valida en lote, descarga el PDF y envía; el mandante decide por partida en su portal.\n\n**Depende de:** Motor de EDP; Diseño\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "App Android: base Expo, ingreso y APK",
+    "frente": "Persona 3: móvil y agentes",
+    "labels": [
+      "móvil",
+      "prioridad: debe"
+    ],
+    "change": "add-foreman-mobile-app",
+    "rfs": "RF-MOV-01, RF-AUT-01, RF-AUT-02",
+    "tasks": "1.1 a 1.4",
+    "criterio": "APK instalado en un teléfono del equipo; ingreso con correo/clave y con Google; tema de la dirección A con NativeWind y Rito en el encabezado.",
+    "depende": "Login",
+    "body": "**Frente:** Persona 3: móvil y agentes\n\n**Change de OpenSpec:** `openspec/changes/add-foreman-mobile-app` (tareas 1.1 a 1.4 de `tasks.md`)\n\n**Requisitos:** RF-MOV-01, RF-AUT-01, RF-AUT-02 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** APK instalado en un teléfono del equipo; ingreso con correo/clave y con Google; tema de la dirección A con NativeWind y Rito en el encabezado.\n\n**Depende de:** Login\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "App Android: Hoy, conversación, cámara, audio y \"no pude avanzar\"",
+    "frente": "Persona 3: móvil y agentes",
+    "labels": [
+      "móvil",
+      "prioridad: debe"
+    ],
+    "change": "add-foreman-mobile-app",
+    "rfs": "RF-MOV-02 a RF-MOV-06, RF-MOV-11",
+    "tasks": "2.1 a 2.6",
+    "criterio": "El capataz reporta con foto, audio o texto y ve los pasos del agente; nunca ve montos; \"no pude avanzar\" registra la causa y propone alternativas.",
+    "depende": "App base; Agente de terreno",
+    "body": "**Frente:** Persona 3: móvil y agentes\n\n**Change de OpenSpec:** `openspec/changes/add-foreman-mobile-app` (tareas 2.1 a 2.6 de `tasks.md`)\n\n**Requisitos:** RF-MOV-02 a RF-MOV-06, RF-MOV-11 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** El capataz reporta con foto, audio o texto y ve los pasos del agente; nunca ve montos; \"no pude avanzar\" registra la causa y propone alternativas.\n\n**Depende de:** App base; Agente de terreno\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "App Android: cola sin señal, avisos proactivos y accesibilidad",
+    "frente": "Persona 3: móvil y agentes",
+    "labels": [
+      "móvil",
+      "prioridad: debería"
+    ],
+    "change": "add-foreman-mobile-app",
+    "rfs": "RF-MOV-07 a RF-MOV-09, RNF-05",
+    "tasks": "3.1 a 3.3",
+    "criterio": "En modo avión los reportes quedan en cola y se envían una vez; Accessibility Scanner sin hallazgos de tamaño ni contraste.",
+    "depende": "App: pantallas",
+    "body": "**Frente:** Persona 3: móvil y agentes\n\n**Change de OpenSpec:** `openspec/changes/add-foreman-mobile-app` (tareas 3.1 a 3.3 de `tasks.md`)\n\n**Requisitos:** RF-MOV-07 a RF-MOV-09, RNF-05 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** En modo avión los reportes quedan en cola y se envían una vez; Accessibility Scanner sin hallazgos de tamaño ni contraste.\n\n**Depende de:** App: pantallas\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Agente de terreno con Claude: contexto, avance con confianza, evidencia faltante y SSE",
+    "frente": "Persona 3: móvil y agentes",
+    "labels": [
+      "agente",
+      "backend",
+      "prioridad: debe"
+    ],
+    "change": "add-edp-review",
+    "rfs": "RF-AGT-01 a RF-AGT-05",
+    "tasks": "2.1 a 2.5",
+    "criterio": "Con reportes sintéticos el agente propone IWP, sub-etapa, cantidad y confianza en JSON validado; modo simulado sin key; prueba de cero montos al capataz.",
+    "depende": "Roles; BMP; Programa: backend",
+    "body": "**Frente:** Persona 3: móvil y agentes\n\n**Change de OpenSpec:** `openspec/changes/add-edp-review` (tareas 2.1 a 2.5 de `tasks.md`)\n\n**Requisitos:** RF-AGT-01 a RF-AGT-05 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Con reportes sintéticos el agente propone IWP, sub-etapa, cantidad y confianza en JSON validado; modo simulado sin key; prueba de cero montos al capataz.\n\n**Depende de:** Roles; BMP; Programa: backend\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Motor de EDP: cálculo y armado al corte",
+    "frente": "Persona 3: móvil y agentes",
+    "labels": [
+      "backend",
+      "prioridad: debe"
+    ],
+    "change": "add-edp-review",
+    "rfs": "RF-EDP-01, RF-EDP-05, RF-EDP-07",
+    "tasks": "1.1 a 1.3",
+    "criterio": "Pruebas de p×q por sub-etapa, % pagable sin documento, retención, anticipo y reajuste UF; EDP inmutable tras el envío.",
+    "depende": "BMP",
+    "body": "**Frente:** Persona 3: móvil y agentes\n\n**Change de OpenSpec:** `openspec/changes/add-edp-review` (tareas 1.1 a 1.3 de `tasks.md`)\n\n**Requisitos:** RF-EDP-01, RF-EDP-05, RF-EDP-07 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** Pruebas de p×q por sub-etapa, % pagable sin documento, retención, anticipo y reajuste UF; EDP inmutable tras el envío.\n\n**Depende de:** BMP\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  },
+  {
+    "title": "Demo: guion de 5 pasos ensayado de punta a punta",
+    "frente": "Persona 3: móvil y agentes",
+    "labels": [
+      "demo",
+      "prioridad: debe"
+    ],
+    "change": "add-edp-review",
+    "rfs": "PRD sección 4",
+    "tasks": "4.1",
+    "criterio": "El flujo app → bandeja OT → PDF → mandante → gerencia corre completo con datos sintéticos en menos de 5 minutos.",
+    "depende": "Todos los anteriores",
+    "body": "**Frente:** Persona 3: móvil y agentes\n\n**Change de OpenSpec:** `openspec/changes/add-edp-review` (tareas 4.1 de `tasks.md`)\n\n**Requisitos:** PRD sección 4 (ver `docs/SRS.md`)\n\n**Criterio de aceptación:** El flujo app → bandeja OT → PDF → mandante → gerencia corre completo con datos sintéticos en menos de 5 minutos.\n\n**Depende de:** Todos los anteriores\n\nRecuerda: solo datos sintéticos; el LLM interpreta y el código calcula."
+  }
+]
