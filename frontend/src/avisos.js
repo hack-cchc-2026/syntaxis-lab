@@ -37,3 +37,71 @@ export async function avisarCapataz({ titulo, cuerpo, chat }) {
     // la notificación es un extra: el mensaje ya está en el chat
   }
 }
+
+// Avisos al supervisor en la web de oficina técnica: suena, vibra y muestra una notificación cuando entra algo a su
+// bandeja. El navegador exige un toque para dar permiso y para poder sonar, por eso se activan con un botón.
+let audio = null
+const hayNotificaciones = () => typeof Notification !== 'undefined'
+export const avisosSupervisorActivos = () =>
+  Boolean(audio) || (hayNotificaciones() && Notification.permission === 'granted')
+export async function activarAvisosSupervisor() {
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)()
+    await audio.resume()
+  } catch {
+    // sin audio
+  }
+  if (hayNotificaciones() && Notification.permission === 'default') {
+    try {
+      await Notification.requestPermission()
+    } catch {
+      // el navegador no deja pedir permiso
+    }
+  }
+  sonar()
+  return avisosSupervisorActivos()
+}
+// Dos tonos cortos, generados en el navegador (sin archivos de audio)
+function sonar() {
+  if (!audio) return
+  const t = audio.currentTime
+  for (const [i, f] of [
+    [0, 880],
+    [0.2, 1175],
+  ]) {
+    const o = audio.createOscillator()
+    const g = audio.createGain()
+    o.frequency.value = f
+    o.connect(g)
+    g.connect(audio.destination)
+    g.gain.setValueAtTime(0.0001, t + i)
+    g.gain.exponentialRampToValueAtTime(0.3, t + i + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + i + 0.18)
+    o.start(t + i)
+    o.stop(t + i + 0.2)
+  }
+}
+export async function avisarSupervisor({ titulo, cuerpo }) {
+  sonar()
+  try {
+    navigator.vibrate?.([200, 100, 200])
+  } catch {
+    // sin vibración
+  }
+  if (!hayNotificaciones() || Notification.permission !== 'granted') return
+  const opciones = {
+    body: cuerpo,
+    tag: 'rito-ot',
+    renotify: true,
+    icon: '/icons/rito-192.png',
+    badge: '/icons/rito-192.png',
+  }
+  try {
+    // En el teléfono (Chrome de Android) solo el service worker puede mostrar notificaciones
+    const reg = await navigator.serviceWorker?.getRegistration?.()
+    if (reg) await reg.showNotification(titulo, opciones)
+    else new Notification(titulo, opciones)
+  } catch {
+    // sin notificación: queda el sonido y el contador de la bandeja
+  }
+}

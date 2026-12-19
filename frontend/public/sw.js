@@ -37,3 +37,14 @@ self.addEventListener('fetch', (e) => {
   // Archivos compilados (llevan hash en el nombre): primero la copia guardada
   e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((r) => guardar(req, r))))
 })
+
+// Al tocar el aviso de oficina técnica se abre (o se trae al frente) la web
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => {
+      const w = ws.find((x) => new URL(x.url).origin === self.location.origin)
+      return w ? w.focus() : self.clients.openWindow('/')
+    }),
+  )
+})

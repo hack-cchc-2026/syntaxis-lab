@@ -1165,8 +1165,9 @@ function describirCambio(ops) {
   if (st) return { texto: `Avance al ${Math.round(st.avance * 100)}%: ${st.nombre}` }
   const ev = ops.find((o) => o.k === 'evidencias')?.up[0]
   if (ev) {
-    const validada = ev.estado === 'validada'
-    return { texto: validada ? 'Oficina técnica validó un avance' : 'Llegó una evidencia nueva', texto_capataz: validada ? 'Oficina técnica validó tu avance' : undefined, chats: ev.chat ? [ev.chat] : undefined }
+    const validada = ev.estado === 'validada', rechazada = ev.estado === 'rechazada'
+    return { texto: validada ? 'Oficina técnica validó un avance' : rechazada ? 'Oficina técnica rechazó un avance' : 'Llegó una evidencia nueva',
+      texto_capataz: validada ? 'El supervisor validó tu avance' : rechazada ? 'El supervisor no validó tu avance: el motivo está en el chat' : undefined, chats: ev.chat ? [ev.chat] : undefined }
   }
   const escritos = enChats.filter((c) => c.nuevos.length).map((c) => c.chat)
   if (escritos.length) return { texto: `Rito le escribió a ${escritos.length === 1 ? capatazDe(escritos[0]) : `${escritos.length} capataces`}`, texto_capataz: 'Rito te escribió', chats: escritos }
