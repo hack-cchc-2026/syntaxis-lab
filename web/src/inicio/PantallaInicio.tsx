@@ -5,7 +5,7 @@ import {
   type Me,
 } from '@syntaxis/shared'
 import { LoaderCircle, LogOut } from 'lucide-react'
-import { useId } from 'react'
+import { useEffect, useId } from 'react'
 
 interface Props {
   me: Me
@@ -22,11 +22,16 @@ export function PantallaInicio({ me, cambiando, onCambiarProyecto, onCerrarSesio
   const roles = me.roles.map((r) => NOMBRE_ROL[r]).join(' y ')
   // El capataz no ve nada del estado de pago, ni siquiera en el nombre (RF-ROL-07).
   const soloCapataz = me.roles.length > 0 && me.roles.every((r) => r === 'capataz')
+  const marca = soloCapataz ? 'Rito · Obra' : 'EDP 0 HH'
+
+  useEffect(() => {
+    document.title = marca
+  }, [marca])
 
   return (
     <div className="min-h-screen bg-canvas">
       <header className="flex flex-wrap items-center gap-4 border-b border-line bg-surface px-6 py-3">
-        <p className="font-condensed text-xl font-bold">{soloCapataz ? 'Rito · Obra' : 'EDP 0 HH'}</p>
+        <p className="font-condensed text-xl font-bold">{marca}</p>
 
         {me.proyectos.length > 0 && (
           <div className="flex items-center gap-2">
@@ -38,7 +43,7 @@ export function PantallaInicio({ me, cambiando, onCambiarProyecto, onCerrarSesio
               value={me.proyecto_activo ?? ''}
               disabled={cambiando}
               onChange={(e) => onCambiarProyecto(Number(e.target.value))}
-              className="h-9 rounded-md border border-line-strong bg-surface px-2 text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus"
+              className="h-11 rounded-md border border-line-strong bg-surface px-2 text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus sm:h-9"
             >
               {me.proyectos.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -47,7 +52,10 @@ export function PantallaInicio({ me, cambiando, onCambiarProyecto, onCerrarSesio
               ))}
             </select>
             {cambiando && (
-              <LoaderCircle aria-label="Cambiando de proyecto" className="size-4 animate-spin text-ink-3" />
+              <span role="status" className="flex items-center">
+                <LoaderCircle aria-hidden className="size-4 animate-spin text-ink-3" />
+                <span className="sr-only">Cambiando de proyecto</span>
+              </span>
             )}
           </div>
         )}
@@ -57,7 +65,7 @@ export function PantallaInicio({ me, cambiando, onCambiarProyecto, onCerrarSesio
           <button
             type="button"
             onClick={onCerrarSesion}
-            className="flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="flex h-11 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-9"
           >
             <LogOut aria-hidden className="size-4" />
             Cerrar sesión

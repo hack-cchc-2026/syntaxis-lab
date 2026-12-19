@@ -63,7 +63,7 @@ export default function App() {
         setDatos({
           userId,
           me: null,
-          error: 'No pudimos cargar tus proyectos. Revisa que la API esté arriba e intenta de nuevo.',
+          error: 'No pudimos cargar tus proyectos. Revisa tu conexión e intenta de nuevo.',
         })
       },
     )
