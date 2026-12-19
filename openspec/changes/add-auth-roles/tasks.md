@@ -3,7 +3,7 @@
 ## 1. Base del proyecto
 
 - [x] 1.1 Crear monorepo con pnpm workspaces: `backend/` (FastAPI, Python 3.12, uv o pip), `web/` (Vite + React + TS + Tailwind v4 con `design/build/theme.css`), `mobile/` (Expo SDK 58 + TS + NativeWind con `design/build/nativewind-theme.cjs`), `shared/` (TS), `supabase/`; verificar que `docker compose up` levanta backend y `supabase start` levanta Postgres y Auth locales
-- [ ] 1.2 CI en GitHub Actions con ruff + pytest (backend) y eslint + tsc (web y mobile); verificar que el workflow pasa en un PR vacío
+- [x] 1.2 CI en GitHub Actions con ruff + pytest (backend) y eslint + tsc (web y mobile); verificar que el workflow pasa en un PR vacío
 - [x] 1.3 `.env.example` por app y `.gitignore` que excluye `.env`; verificar con `git check-ignore`
 - [x] 1.4 Migración inicial de `persona`, `rol`, `permiso`, `perfil`, `proyecto` y `auditoria` con Alembic; verificar `alembic upgrade head` en Supabase local
 
