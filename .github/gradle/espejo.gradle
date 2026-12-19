@@ -1,0 +1,17 @@
+// Maven Central responde 429 a los runners de GitHub: se usa el espejo oficial de Google para Maven Central
+def espejo = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def usarEspejo = { repos ->
+  repos.all { r ->
+    if (r instanceof MavenArtifactRepository && r.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
+      r.url = espejo
+    }
+  }
+}
+beforeSettings { s ->
+  usarEspejo(s.pluginManagement.repositories)
+  usarEspejo(s.dependencyResolutionManagement.repositories)
+}
+allprojects {
+  usarEspejo(buildscript.repositories)
+  usarEspejo(repositories)
+}

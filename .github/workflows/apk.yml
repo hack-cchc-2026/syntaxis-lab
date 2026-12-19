@@ -14,9 +14,9 @@ on:
         required: false
   push:
     branches: [develop, main]
-    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml]
+    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml, .github/gradle/**]
   pull_request:
-    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml]
+    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml, .github/gradle/**]
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -63,6 +63,9 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('movil/package-lock.json') }}
           restore-keys: gradle-${{ runner.os }}-
+      # Además, las dependencias se bajan del espejo oficial de Google para Maven Central (no limita a los runners)
+      - name: Espejo de Maven Central
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/espejo.gradle ~/.gradle/init.d/
       - name: Web compilada para el teléfono
         run: npm ci && npm run build
         working-directory: frontend
