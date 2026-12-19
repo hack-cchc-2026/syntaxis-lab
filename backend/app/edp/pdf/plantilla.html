@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<title>Estado de pago N° {{ edp.numero }}{% if edp.revision %} rev. {{ edp.revision }}{% endif %} · {{ contrato.codigo }}</title>
+<meta name="author" content="{{ proyecto.nombre }}">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="pie-superior">
+  <span>Estado de pago N° {{ edp.numero }}{% if edp.revision %} rev. {{ edp.revision }}{% endif %} · {{ contrato.codigo }}</span>
+  {% if borrador %}<span class="marca-borrador">Borrador, sin validez para pago</span>{% endif %}
+</header>
+<footer class="pie-inferior">
+  Montos calculados por el sistema con las bases de medición y pago (BMP) vigentes al corte: precio unitario por cantidad validada.
+  Generado el {{ generado }}.
+</footer>
+
+{% if borrador %}
+<p class="aviso">Borrador en revisión de oficina técnica: todavía no se envía al mandante y sus montos pueden cambiar.</p>
+{% endif %}
+
+<section class="portada">
+  <div>
+    <p class="antetitulo">{{ proyecto.codigo }} · {{ proyecto.nombre }}</p>
+    <h1>Estado de pago N° {{ edp.numero }}{% if edp.revision %} <span class="rev">rev. {{ edp.revision }}</span>{% endif %}</h1>
+    <p class="subtitulo"><span class="codigo">{{ contrato.codigo }}</span> {{ contrato.nombre }}</p>
+    <dl class="datos">
+      <div><dt>Mandante</dt><dd>{{ mandante.razon_social if mandante else "—" }}{% if mandante %}<span class="tenue bloque">RUT {{ mandante.rut | rut }}</span>{% endif %}</dd></div>
+      <div><dt>Período</dt><dd>{% if edp.periodo_desde %}{{ edp.periodo_desde | fecha }} al {% else %}Hasta el {% endif %}{{ edp.corte | fecha }}</dd></div>
+      <div><dt>Estado</dt><dd>{{ estado }}{% if edp.enviado_en %} el {{ edp.enviado_en | fecha }}{% endif %}</dd></div>
+      <div><dt>Moneda</dt><dd>{{ "Pesos chilenos" if edp.moneda == "CLP" else edp.moneda }}{% if contrato.reajuste == "uf" %}, reajuste por UF{% endif %}</dd></div>
+      {% if edp.uf_corte %}
+      <div><dt>UF al corte</dt><dd class="cifra">${{ edp.uf_corte | numero(2, true) }}</dd></div>
+      {% endif %}
+      {% if edp.uf_base and contrato.reajuste == "uf" %}
+      <div><dt>UF base del contrato</dt><dd class="cifra">${{ edp.uf_base | numero(2, true) }}</dd></div>
+      {% endif %}
+      <div><dt>Retención</dt><dd class="cifra">{{ contrato.retencion_pct | numero(2) }} %</dd></div>
+      <div><dt>Amortización del anticipo</dt><dd class="cifra">{{ contrato.amortizacion_pct | numero(2) }} %</dd></div>
+    </dl>
+  </div>
+  <dl class="resumen">
+    <div><dt>Bruto del período</dt><dd>{{ edp.bruto | monto(edp.moneda) }}</dd></div>
+    {% for etiqueta, valor, resta in deducciones %}
+    <div><dt>{{ etiqueta }}</dt><dd>{% if resta and valor %}− {% endif %}{{ valor | monto(edp.moneda) }}</dd></div>
+    {% endfor %}
+    <div class="liquido"><dt>Líquido a pagar</dt><dd>{{ edp.neto | monto(edp.moneda) }}</dd></div>
+    {% if edp.neto_clp is not none and edp.moneda != "CLP" %}
+    <p class="equivalente">{{ edp.neto_clp | monto("CLP") }}</p>
+    {% endif %}
+  </dl>
+</section>
+
+<section>
+  <h2>Detalle por partida</h2>
+  <table class="partidas">
+    <thead>
+      <tr>
+        <th scope="col" class="texto">Partida</th>
+        <th scope="col">Unidad</th>
+        <th scope="col">Cantidad del contrato</th>
+        <th scope="col">Anterior</th>
+        <th scope="col">Del período</th>
+        <th scope="col">Acumulada</th>
+        <th scope="col">Avance acumulado</th>
+        <th scope="col">Precio unitario</th>
+        <th scope="col">Monto del período</th>
+        <th scope="col">Monto acumulado</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for l in lineas %}
+      <tr>
+        <th scope="row" class="texto">
+          <span class="codigo">{{ l.codigo }}</span> {{ l.descripcion }}
+          {% for d in l.detalle if d.documento_faltante %}
+          <span class="nota">Falta {{ d.documento_faltante }} (<span class="codigo">{{ d.iwp }}</span>): {{ d.pendiente_documento | numero }} {{ l.unidad }} quedan pendientes de pago hasta recibirlo.</span>
+          {% endfor %}
+          {% if l.sobre_contrato %}<span class="nota">La cantidad acumulada supera la del contrato.</span>{% endif %}
+        </th>
+        <td class="unidad">{{ l.unidad }}</td>
+        <td>{{ l.cantidad_contrato | numero }}</td>
+        <td>{{ l.cantidad_anterior | numero }}</td>
+        <td class="fuerte">{{ l.cantidad_periodo | numero }}</td>
+        <td>{{ l.cantidad_acumulada | numero }}</td>
+        <td>{{ l.pct_acumulado | numero(2) }} %</td>
+        <td>{{ l.precio_unitario | monto(edp.moneda) }}</td>
+        <td class="fuerte">{{ l.monto_periodo | monto(edp.moneda) }}</td>
+        <td>{{ l.monto_acumulado | monto(edp.moneda) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <th scope="row" colspan="8">Total</th>
+        <td class="fuerte">{{ total_periodo | monto(edp.moneda) }}</td>
+        <td>{{ total_acumulado | monto(edp.moneda) }}</td>
+      </tr>
+    </tfoot>
+  </table>
+
+  {% if borrador %}
+  <p class="aviso">Borrador, sin validez para pago: se firma cuando oficina técnica lo envía al mandante.</p>
+  {% else %}
+  <div class="firmas">
+    <div>
+      <p class="linea-firma">{{ enviado_por.nombre if enviado_por else "" }}</p>
+      <p>Constructora · oficina técnica</p>
+      <p class="tenue">Nombre, firma y fecha</p>
+    </div>
+    <div>
+      <p class="linea-firma"></p>
+      <p>Mandante · {{ mandante.razon_social if mandante else "" }}</p>
+      <p class="tenue">Nombre, firma y fecha</p>
+    </div>
+  </div>
+  {% endif %}
+</section>
+
+<section class="anexo">
+  <h2>Anexo fotográfico</h2>
+  {% if anexo %}
+  <p class="tenue">Fotos de terreno de los reportes de cada cuadrilla, con el avance acumulado que respaldan en este estado de pago.</p>
+  <div class="respaldos">
+    {% for r in anexo %}
+    {% for f in r.fotos %}
+    <figure>
+      {% if f.ruta %}<img src="{{ f.ruta.as_uri() }}" alt="{{ f.alt }}">{% else %}<div class="sin-foto">Foto no disponible</div>{% endif %}
+      <figcaption>
+        <strong><span class="codigo">{{ r.codigos }}</span> {{ r.nombre }}</strong>{% if r.fotos | length > 1 %} <span class="tenue">({{ loop.index }} de {{ r.fotos | length }})</span>{% endif %}
+        <span>{{ r.avances | join(" · ") }}</span>
+        <span class="tenue">{{ r.reportado }}</span>
+      </figcaption>
+    </figure>
+    {% endfor %}
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="tenue">Sin fotos de terreno asociadas a los avances de este período.</p>
+  {% endif %}
+</section>
+</body>
+</html>

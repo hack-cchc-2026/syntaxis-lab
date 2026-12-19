@@ -25,6 +25,8 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # La web lee el nombre del archivo del PDF del EDP.
+        expose_headers=["Content-Disposition"],
     )
 
     @app.get("/health", tags=["sistema"])
