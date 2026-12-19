@@ -60,6 +60,8 @@ class Persona(Base):
     nombre: Mapped[str] = mapped_column(String(120))
     correo: Mapped[str] = mapped_column(String(254), unique=True)
     telefono: Mapped[str | None] = mapped_column(String(20))
+    # Empresa a la que pertenece; para el mandante define qué contratos ve (RF-ROL-05).
+    empresa_id: Mapped[int | None] = mapped_column(ForeignKey("empresa.id", ondelete="SET NULL"))
     # Usuario de Supabase Auth; se enlaza en el primer ingreso (RF-AUT-04).
     auth_uid: Mapped[uuid.UUID | None] = mapped_column(Uuid, unique=True)
     activo: Mapped[bool] = mapped_column(server_default=true())

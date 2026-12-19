@@ -5,19 +5,20 @@ Permisos (app/matriz.py): armar es editar en `edp`, ver es ver en `edp` y enviar
 """
 
 from datetime import date, datetime
-from typing import Annotated, Any
+from decimal import Decimal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.acceso import ContextoAcceso, requiere
 from app.db import get_db
-from app.edp.armado import ErrorArmado, armar_edp, enviar_edp
+from app.edp.armado import ErrorArmado, armar_edp, decidir_linea, enviar_edp, validar_en_lote
 from app.maestros.crud import auditar
 from app.maestros.tipos import Numero
-from app.models import Accion, Contrato, Edp
+from app.models import Accion, Contrato, Edp, EdpLinea
 
 router = APIRouter(tags=["edp"])
 Db = Annotated[Session, Depends(get_db)]
@@ -78,8 +79,25 @@ class EdpLeer(EdpResumen):
     lineas: list[EdpLineaLeer]
 
 
+class EdpDelProyecto(EdpResumen):
+    contrato_codigo: str
+    contrato_nombre: str
+    por_revisar: int
+
+
 class ArmarEdp(BaseModel):
     corte: date
+
+
+class DecisionLinea(BaseModel):
+    accion: Literal["validar", "validar_parcial", "pedir_respaldo", "observar"]
+    porcentaje: Decimal | None = Field(default=None, gt=0, lt=100)
+    comentario: str | None = Field(default=None, max_length=500)
+
+
+class ResultadoLote(BaseModel):
+    validados: int
+    edp: EdpLeer
 
 
 def _proyecto_del_contrato(request: Request, db: Session) -> int | None:
@@ -96,6 +114,18 @@ def _proyecto_del_edp(request: Request, db: Session) -> int | None:
     except (KeyError, ValueError):
         return None
     return db.scalar(select(Edp.proyecto_id).where(Edp.id == edp_id))
+
+
+def _solo_mandante(ctx: ContextoAcceso) -> bool:
+    return ctx.roles == ["mandante"]
+
+
+def _visible(ctx: ContextoAcceso, contrato: Contrato) -> bool:
+    """El mandante solo ve los EDP de los contratos de su empresa (RF-ROL-05)."""
+    if not _solo_mandante(ctx):
+        return True
+    empresa = ctx.persona.empresa_id
+    return empresa is not None and contrato.mandante_id == empresa
 
 
 def _conflicto(error: ErrorArmado) -> HTTPException:
@@ -137,8 +167,11 @@ def armar(
 def listar(
     contrato_id: int,
     db: Db,
-    _ctx: Annotated[ContextoAcceso, Depends(requiere("edp", Accion.VER, _proyecto_del_contrato))],
+    ctx: Annotated[ContextoAcceso, Depends(requiere("edp", Accion.VER, _proyecto_del_contrato))],
 ) -> list[Edp]:
+    contrato = db.get(Contrato, contrato_id)
+    if contrato is None or not _visible(ctx, contrato):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
     return list(
         db.scalars(
             select(Edp)
@@ -148,14 +181,42 @@ def listar(
     )
 
 
+@router.get("/proyectos/{proyecto_id}/edp", response_model=list[EdpDelProyecto])
+def listar_del_proyecto(
+    proyecto_id: int,
+    db: Db,
+    ctx: Annotated[ContextoAcceso, Depends(requiere("edp", Accion.VER))],
+) -> list[dict[str, Any]]:
+    """EDP del proyecto, del más reciente al más antiguo, con cuántas partidas piden revisión."""
+    consulta = (
+        select(Edp, Contrato.codigo, Contrato.nombre)
+        .join(Contrato, Contrato.id == Edp.contrato_id)
+        .where(Edp.proyecto_id == proyecto_id)
+        .order_by(Edp.corte.desc(), Edp.numero.desc(), Edp.revision.desc())
+    )
+    if _solo_mandante(ctx):
+        consulta = consulta.where(Contrato.mandante_id == ctx.persona.empresa_id)
+    filas = db.execute(consulta)
+    return [
+        _resumen(edp)
+        | {
+            "contrato_codigo": codigo,
+            "contrato_nombre": nombre,
+            "por_revisar": sum(1 for linea in edp.lineas if linea.requiere_revision),
+        }
+        for edp, codigo, nombre in filas
+    ]
+
+
 @router.get("/edp/{edp_id}", response_model=EdpLeer)
 def ver(
     edp_id: int,
     db: Db,
-    _ctx: Annotated[ContextoAcceso, Depends(requiere("edp", Accion.VER, _proyecto_del_edp))],
+    ctx: Annotated[ContextoAcceso, Depends(requiere("edp", Accion.VER, _proyecto_del_edp))],
 ) -> Edp:
     edp = db.get(Edp, edp_id)
-    if edp is None:
+    contrato = db.get(Contrato, edp.contrato_id) if edp else None
+    if edp is None or contrato is None or not _visible(ctx, contrato):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
     return edp
 
@@ -181,3 +242,68 @@ def enviar(
     db.commit()
     db.refresh(edp)
     return edp
+
+
+def _edp_en_proceso(db: Session, edp_id: int) -> Edp:
+    edp = db.get(Edp, edp_id)
+    if edp is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
+    return edp
+
+
+@router.post("/edp/{edp_id}/lineas/{linea_id}/decision", response_model=EdpLeer)
+def decidir(
+    edp_id: int,
+    linea_id: int,
+    datos: DecisionLinea,
+    db: Db,
+    ctx: Annotated[
+        ContextoAcceso, Depends(requiere("revision_edp", Accion.EDITAR, _proyecto_del_edp))
+    ],
+) -> Edp:
+    """Validar, validar parcial, pedir respaldo u observar una partida (RF-EDP-03)."""
+    edp = _edp_en_proceso(db, edp_id)
+    linea = db.get(EdpLinea, linea_id)
+    if linea is None or linea.edp_id != edp.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No existe")
+    codigo = linea.codigo
+    try:
+        edp = decidir_linea(
+            db, edp, linea, datos.accion, ctx.persona.id, datos.porcentaje, datos.comentario
+        )
+    except ErrorArmado as error:
+        db.rollback()
+        raise _conflicto(error) from error
+    auditar(
+        db,
+        ctx.persona,
+        "edp",
+        edp.id,
+        datos.accion,
+        None,
+        {"partida": codigo} | datos.model_dump(mode="json"),
+    )
+    db.commit()
+    db.refresh(edp)
+    return edp
+
+
+@router.post("/edp/{edp_id}/validar-lote", response_model=ResultadoLote)
+def validar_lote(
+    edp_id: int,
+    db: Db,
+    ctx: Annotated[
+        ContextoAcceso, Depends(requiere("revision_edp", Accion.EDITAR, _proyecto_del_edp))
+    ],
+) -> dict[str, Any]:
+    """Valida de una vez los avances sobre el umbral de las partidas que no piden revisión."""
+    edp = _edp_en_proceso(db, edp_id)
+    try:
+        validados = validar_en_lote(db, edp, ctx.persona.id)
+    except ErrorArmado as error:
+        db.rollback()
+        raise _conflicto(error) from error
+    auditar(db, ctx.persona, "edp", edp.id, "validar_lote", None, {"validados": validados})
+    db.commit()
+    db.refresh(edp)
+    return {"validados": validados, "edp": edp}

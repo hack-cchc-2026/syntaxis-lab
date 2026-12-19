@@ -40,6 +40,8 @@ from app.models import (
 )
 
 UMBRAL_CONFIANZA = Decimal("0.85")  # design.md, decisión 3
+# Avances que oficina técnica aún no valida.
+PENDIENTES = (EstadoAvance.PROPUESTO, EstadoAvance.RESPALDO_PEDIDO, EstadoAvance.OBSERVADO)
 
 
 class ErrorArmado(Exception):
@@ -123,14 +125,41 @@ def _motivos(linea: LineaEdp, avances: list[AvancePropuesto], umbral: Decimal) -
             motivos.append("Respaldo pedido al capataz")
         elif a.estado == EstadoAvance.OBSERVADO:
             motivos.append("Avance observado por oficina técnica")
-    motivos.extend(f"Falta {doc}" for doc in linea.documentos_faltantes)
+    sin_validar = any(a.estado in PENDIENTES for a in avances)
+    if sin_validar:
+        motivos.extend(f"Falta {doc}" for doc in linea.documentos_faltantes)
     if linea.sobre_contrato:
         motivos.append("La cantidad acumulada supera la del contrato")
     return list(dict.fromkeys(motivos))
 
 
-def _detalle_json(d: DetalleSubEtapa) -> dict[str, object]:
-    return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in asdict(d).items()}
+def _factor_del_periodo(registro: AvancePropuesto | None, previo: Edp | None) -> Decimal:
+    """La validación parcial vale solo para el período en que se decidió.
+
+    Si el mismo avance sigue siendo el último al corte siguiente, lo que quedó pendiente se paga
+    completo en ese EDP.
+    """
+    if registro is None or (previo is not None and registro.fecha <= previo.corte):
+        return Decimal(1)
+    return registro.factor_validacion
+
+
+def _detalle_json(d: DetalleSubEtapa, avance: AvancePropuesto | None) -> dict[str, object]:
+    """Detalle del motor más el avance usado: estado, confianza y explicación del agente."""
+    datos: dict[str, object] = {
+        k: (str(v) if isinstance(v, Decimal) else v) for k, v in asdict(d).items()
+    }
+    if avance is not None:
+        datos |= {
+            "avance_id": avance.id,
+            "fecha": avance.fecha.isoformat(),
+            "estado": avance.estado,
+            "confianza": None if avance.confianza is None else str(avance.confianza),
+            "explicacion": avance.explicacion,
+            "comentario": avance.comentario,
+            "reporte_id": avance.reporte_id,
+        }
+    return datos
 
 
 def armar_edp(
@@ -138,14 +167,11 @@ def armar_edp(
 ) -> Edp:
     """Arma (o vuelve a armar, si sigue en revisión) el EDP del contrato al corte."""
     ultimo = ultimo_edp(db, contrato.id)
+    existente: Edp | None = None
     if ultimo is not None and ultimo.estado == EstadoEdp.EN_REVISION:
+        # Sigue en revisión: se vuelve a armar sobre la misma fila (mismo id para la web).
+        existente = ultimo
         numero, revision = ultimo.numero, ultimo.revision
-        if ultimo.revision > 0:
-            raise ErrorArmado(
-                f"El EDP {ultimo.numero} tiene una revisión abierta; corrígela antes de armar otro."
-            )
-        db.delete(ultimo)
-        db.flush()
     elif ultimo is not None:
         if corte <= ultimo.corte:
             raise ErrorArmado(
@@ -168,7 +194,7 @@ def armar_edp(
             .order_by(Partida.codigo)
         )
     )
-    filas: list[tuple[Partida, Bmp | None, LineaEdp, list[AvancePropuesto]]] = []
+    filas: list[tuple[Partida, Bmp | None, LineaEdp, dict[tuple[str, int], AvancePropuesto]]] = []
     for partida in partidas:
         bmp = bmp_vigente(db, partida.id, corte)
         reglas = tuple(
@@ -182,7 +208,7 @@ def armar_edp(
             for s in (bmp.sub_etapas if bmp else [])
         )
         avances: list[AvanceSubEtapa] = []
-        usados: list[AvancePropuesto] = []
+        usados: dict[tuple[str, int], AvancePropuesto] = {}
         iwps = db.scalars(
             select(Iwp).where(Iwp.partida_id == partida.id, Iwp.activo).order_by(Iwp.codigo)
         )
@@ -192,7 +218,8 @@ def armar_edp(
                 anterior = pagado.get((iwp.codigo, regla.orden), CERO)
                 if registro is None and anterior == 0:
                     continue
-                usados += [registro] if registro else []
+                if registro is not None:
+                    usados[(iwp.codigo, regla.orden)] = registro
                 avances.append(
                     AvanceSubEtapa(
                         iwp=iwp.codigo,
@@ -201,7 +228,7 @@ def armar_edp(
                         avance=registro.avance if registro else CERO,
                         pagado_anterior=anterior,
                         documento_presente=bool(registro and registro.documento_presente),
-                        factor_validacion=registro.factor_validacion if registro else Decimal(1),
+                        factor_validacion=_factor_del_periodo(registro, previo),
                     )
                 )
         linea = calcular_linea(
@@ -240,7 +267,7 @@ def armar_edp(
         ),
     )
 
-    edp = Edp(
+    campos = dict(
         proyecto_id=contrato.proyecto_id,
         contrato_id=contrato.id,
         numero=numero,
@@ -260,8 +287,16 @@ def armar_edp(
         neto_clp=totales.neto_clp,
         armado_en=datetime.now(UTC),
     )
+    if existente is not None:
+        edp = existente
+        for clave, valor in campos.items():
+            setattr(edp, clave, valor)
+        edp.lineas.clear()
+        db.flush()
+    else:
+        edp = Edp(**campos)
     for partida, bmp, linea, usados in filas:
-        motivos = _motivos(linea, usados, umbral)
+        motivos = _motivos(linea, list(usados.values()), umbral)
         if bmp is None:
             motivos.insert(0, "La partida no tiene BMP vigente al corte")
         edp.lineas.append(
@@ -282,7 +317,7 @@ def armar_edp(
                 pct_acumulado=linea.pct_acumulado,
                 pendiente_documento=linea.pendiente_documento,
                 sobre_contrato=linea.sobre_contrato,
-                detalle=[_detalle_json(d) for d in linea.detalle],
+                detalle=[_detalle_json(d, usados.get((d.iwp, d.sub_etapa))) for d in linea.detalle],
                 requiere_revision=bool(motivos),
                 motivo_revision="; ".join(motivos) or None,
             )
@@ -292,10 +327,119 @@ def armar_edp(
     return edp
 
 
-def enviar_edp(db: Session, edp: Edp, persona_id: int | None) -> Edp:
-    """Congela el EDP: desde aquí no se edita; una corrección crea una revisión (RF-EDP-05)."""
+def _exigir_en_revision(edp: Edp) -> None:
     if edp.estado != EstadoEdp.EN_REVISION:
         raise ErrorArmado(f"El EDP {edp.numero} ya se envió y no se puede modificar.")
+
+
+def _avances_pendientes(edp: Edp, lineas: list[EdpLinea]) -> list[int]:
+    return [
+        int(d["avance_id"])
+        for linea in lineas
+        for d in linea.detalle
+        if d.get("avance_id") is not None and d.get("estado") in PENDIENTES
+    ]
+
+
+def _revisar(
+    db: Session,
+    ids: list[int],
+    estado: EstadoAvance,
+    persona_id: int | None,
+    factor: Decimal = Decimal(1),
+    comentario: str | None = None,
+) -> None:
+    ahora = datetime.now(UTC)
+    for avance in db.scalars(select(AvancePropuesto).where(AvancePropuesto.id.in_(ids))):
+        avance.estado = estado
+        avance.factor_validacion = factor
+        avance.revisado_por_id = persona_id
+        avance.revisado_en = ahora
+        if comentario is not None:
+            avance.comentario = comentario
+
+
+def decidir_linea(
+    db: Session,
+    edp: Edp,
+    linea: EdpLinea,
+    accion: str,
+    persona_id: int,
+    porcentaje: Decimal | None = None,
+    comentario: str | None = None,
+) -> Edp:
+    """Decisión de oficina técnica sobre una línea y nuevo armado (RF-EDP-03).
+
+    validar y validar_parcial aplican a los avances pendientes de la línea; validar parcial deja
+    el resto del incremento para el siguiente período. pedir_respaldo y observar marcan esos
+    avances y dejan la línea en la bandeja.
+    """
+    _exigir_en_revision(edp)
+    ids = _avances_pendientes(edp, [linea])
+    if not ids:
+        raise ErrorArmado(f"La partida {linea.codigo} no tiene avances pendientes de revisión.")
+    if accion == "validar":
+        _revisar(db, ids, EstadoAvance.VALIDADO, persona_id, comentario=comentario)
+    elif accion == "validar_parcial":
+        if porcentaje is None or not 0 < porcentaje < 100:
+            raise ErrorArmado(
+                "Indica qué % del avance del período se valida (entre 1 y 99).", "porcentaje"
+            )
+        _revisar(db, ids, EstadoAvance.VALIDADO_PARCIAL, persona_id, porcentaje / 100, comentario)
+    elif accion in ("pedir_respaldo", "observar"):
+        if not comentario:
+            raise ErrorArmado("Escribe qué falta o qué se observa.", "comentario")
+        estado = (
+            EstadoAvance.RESPALDO_PEDIDO if accion == "pedir_respaldo" else EstadoAvance.OBSERVADO
+        )
+        _revisar(db, ids, estado, persona_id, comentario=comentario)
+    else:
+        raise ErrorArmado(f"Acción desconocida: {accion}", "accion")
+    db.flush()
+    contrato = db.get(Contrato, edp.contrato_id)
+    assert contrato is not None
+    return armar_edp(db, contrato, edp.corte)
+
+
+def validar_en_lote(
+    db: Session, edp: Edp, persona_id: int, umbral: Decimal = UMBRAL_CONFIANZA
+) -> int:
+    """Valida los avances propuestos sobre el umbral de las líneas que no piden revisión."""
+    _exigir_en_revision(edp)
+    lineas = [linea for linea in edp.lineas if not linea.requiere_revision]
+    ids = [
+        int(d["avance_id"])
+        for linea in lineas
+        for d in linea.detalle
+        if d.get("estado") == EstadoAvance.PROPUESTO
+        and d.get("confianza") is not None
+        and Decimal(str(d["confianza"])) >= umbral
+    ]
+    _revisar(db, ids, EstadoAvance.VALIDADO, persona_id)
+    db.flush()
+    contrato = db.get(Contrato, edp.contrato_id)
+    assert contrato is not None
+    armar_edp(db, contrato, edp.corte)
+    return len(ids)
+
+
+def enviar_edp(db: Session, edp: Edp, persona_id: int | None) -> Edp:
+    """Congela el EDP: desde aquí no se edita; una corrección crea una revisión (RF-EDP-05).
+
+    No se envía con partidas en la bandeja. Los avances sobre el umbral que nadie validó se
+    validan al enviar, a nombre de quien envía.
+    """
+    _exigir_en_revision(edp)
+    pendientes = [linea.codigo for linea in edp.lineas if linea.requiere_revision]
+    if pendientes:
+        raise ErrorArmado(f"Hay partidas por revisar antes de enviar: {', '.join(pendientes)}.")
+    ids = _avances_pendientes(edp, list(edp.lineas))
+    if ids:
+        _revisar(db, ids, EstadoAvance.VALIDADO, persona_id)
+        db.flush()
+        contrato = db.get(Contrato, edp.contrato_id)
+        assert contrato is not None
+        edp = armar_edp(db, contrato, edp.corte)
     edp.estado = EstadoEdp.ENVIADO
     edp.enviado_en = datetime.now(UTC)
     edp.enviado_por_id = persona_id

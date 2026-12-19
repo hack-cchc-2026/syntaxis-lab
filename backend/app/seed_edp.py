@@ -8,7 +8,7 @@ EDP 3 armado y en revisión. Todo es inventado; los montos los calcula el motor,
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.edp.armado import armar_edp, enviar_edp
@@ -23,6 +23,7 @@ from app.models import (
     IndiceUf,
     Iwp,
     Proyecto,
+    Reporte,
 )
 
 UF_INICIAL = Decimal("38000.00")  # 1 de octubre de 2026, ficticia
@@ -158,3 +159,11 @@ def sembrar_estado_de_pago(db: Session, proyecto: Proyecto, contrato: Contrato) 
             linea.decision_mandante = DecisionMandante.APROBADA
         db.flush()
     armar_edp(db, contrato, CORTE_ACTUAL)
+
+
+def reiniciar_estado_de_pago(db: Session, proyecto: Proyecto) -> None:
+    """Borra EDP, avances y reportes del proyecto, para volver a la historia de la demo."""
+    db.execute(delete(Edp).where(Edp.proyecto_id == proyecto.id))
+    db.execute(delete(AvancePropuesto).where(AvancePropuesto.proyecto_id == proyecto.id))
+    db.execute(delete(Reporte).where(Reporte.proyecto_id == proyecto.id))
+    db.flush()

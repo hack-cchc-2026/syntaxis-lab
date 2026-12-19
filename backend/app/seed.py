@@ -21,6 +21,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.matriz import ROLES, permisos_iniciales
 from app.models import Perfil, Permiso, Persona, Proyecto, Rol
+from app.seed_edp import reiniciar_estado_de_pago
 from app.seed_obra import sembrar_obra
 
 PROYECTOS: list[tuple[str, str, str]] = [
@@ -127,9 +128,17 @@ def _clave_semilla() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--auth", action="store_true", help="crear usuarios en Supabase Auth")
+    parser.add_argument(
+        "--reiniciar-edp",
+        action="store_true",
+        help="borra EDP, avances y reportes de la obra y vuelve a la historia de la demo",
+    )
     args = parser.parse_args()
 
     with SessionLocal() as db:
+        if args.reiniciar_edp:
+            for proyecto in db.scalars(select(Proyecto)):
+                reiniciar_estado_de_pago(db, proyecto)
         sembrar_demo(db)
     print(
         f"Semilla lista: {len(ROLES)} roles, {len(PROYECTOS)} proyectos, {len(PERSONAS)} personas"

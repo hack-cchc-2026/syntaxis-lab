@@ -17,12 +17,14 @@ from app.models import (
     Cwa,
     Cwp,
     Edp,
+    Empresa,
     IndiceUf,
     Iwp,
     Partida,
     Proyecto,
     SubEtapa,
 )
+from tests.conftest import auth
 
 CORTE_1 = date(2026, 11, 25)
 CORTE_2 = date(2026, 12, 25)
@@ -62,8 +64,13 @@ def _bmp(db: Session, partida: Partida, version: int, desde: date, montaje: int)
 @pytest.fixture
 def obra(db: Session, proyectos: dict[str, Proyecto]) -> dict[str, Any]:
     pcs = proyectos["PCS"]
+    minera = Empresa(rut="77777777-7", razon_social="Minera ficticia", tipo="mandante")
+    otra = Empresa(rut="66666666-6", razon_social="Otra minera ficticia", tipo="mandante")
+    db.add_all([minera, otra])
+    db.flush()
     contrato = Contrato(
         proyecto_id=pcs.id,
+        mandante_id=minera.id,
         codigo="CT-1",
         nombre="Montaje",
         tipo="precio_unitario",
@@ -106,7 +113,28 @@ def obra(db: Session, proyectos: dict[str, Proyecto]) -> dict[str, Any]:
     )
     db.flush()
     bmp = _bmp(db, partida, 1, date(2026, 10, 5), montaje=60)
-    return {"contrato": contrato, "partida": partida, "iwp": iwp, "bmp": bmp, "pcs": pcs}
+    return {
+        "contrato": contrato,
+        "partida": partida,
+        "iwp": iwp,
+        "bmp": bmp,
+        "pcs": pcs,
+        "minera": minera,
+        "otra": otra,
+    }
+
+
+@pytest.fixture
+def mandante_de(crear_persona, firmar, db: Session):
+    """Cabeceras de una persona mandante de PCS que pertenece a `empresa`."""
+
+    def _mandante(empresa: Empresa) -> dict[str, str]:
+        persona = crear_persona(f"mandante.{empresa.id}@prueba.example", {"PCS": "mandante"})
+        persona.empresa_id = empresa.id
+        db.flush()
+        return auth(firmar(sub=persona.auth_uid, email=persona.correo))
+
+    return _mandante
 
 
 def _avance(db: Session, obra: dict[str, Any], orden: int, fecha: date, avance: str, **extra: Any):
@@ -166,8 +194,10 @@ def test_volver_a_armar_en_revision_reemplaza_el_borrador(cliente, ot, obra, db)
     _armar(cliente, ot, obra["contrato"], CORTE_1)
     _avance(db, obra, 1, date(2026, 11, 22), "1")
 
+    primero_id = db.scalar(select(Edp.id).where(Edp.contrato_id == obra["contrato"].id))
     segundo = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
 
+    assert segundo["id"] == primero_id
     assert segundo["numero"] == 1
     assert segundo["lineas"][0]["monto_periodo"] == 111_000_000
     total = db.scalar(
@@ -236,10 +266,125 @@ def test_capataz_no_ve_el_edp(cliente, ot, como, obra, db) -> None:
     assert cliente.post(f"/edp/{edp['id']}/enviar", headers=capataz).status_code == 403
 
 
-def test_mandante_ve_pero_no_arma(cliente, ot, como, obra, db) -> None:
+def test_mandante_ve_solo_los_edp_de_su_empresa(cliente, ot, mandante_de, obra, db) -> None:
     _avance(db, obra, 1, date(2026, 11, 20), "1")
     edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
-    mandante = como("mandante")
+    propio = mandante_de(obra["minera"])
+    ajeno = mandante_de(obra["otra"])
 
-    assert cliente.get(f"/edp/{edp['id']}", headers=mandante).status_code == 200
-    assert _armar(cliente, mandante, obra["contrato"], CORTE_1).status_code == 403
+    assert cliente.get(f"/edp/{edp['id']}", headers=propio).status_code == 200
+    assert _armar(cliente, propio, obra["contrato"], CORTE_1).status_code == 403
+    # Otro mandante en el mismo proyecto no ve el EDP: se responde como inexistente.
+    assert cliente.get(f"/edp/{edp['id']}", headers=ajeno).status_code == 404
+    assert cliente.get(f"/contratos/{obra['contrato'].id}/edp", headers=ajeno).status_code == 404
+    assert cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=ajeno).json() == []
+
+
+def _decidir(cliente, cabeceras, edp: dict[str, Any], **datos: Any):
+    linea = edp["lineas"][0]["id"]
+    return cliente.post(f"/edp/{edp['id']}/lineas/{linea}/decision", json=datos, headers=cabeceras)
+
+
+def test_validar_parcial_paga_el_70_y_deja_el_resto(cliente, ot, obra, db) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.6"))
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+    assert edp["lineas"][0]["requiere_revision"] is True
+
+    respuesta = _decidir(cliente, ot, edp, accion="validar_parcial", porcentaje=70)
+
+    assert respuesta.status_code == 200, respuesta.text
+    linea = respuesta.json()["lineas"][0]
+    assert linea["cantidad_periodo"] == 42  # 60 t × 70 %
+    assert linea["monto_periodo"] == 77_700_000
+    assert linea["requiere_revision"] is False
+    assert linea["detalle"][0]["estado"] == "validado_parcial"
+    assert linea["detalle"][0]["pendiente_validacion"] == "18.000"
+
+
+def test_pedir_respaldo_necesita_comentario_y_deja_la_partida_en_la_bandeja(
+    cliente, ot, obra, db
+) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.6"))
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+
+    sin_comentario = _decidir(cliente, ot, edp, accion="pedir_respaldo")
+    assert sin_comentario.status_code == 409
+    assert sin_comentario.json()["detail"]["campo"] == "comentario"
+
+    con_comentario = _decidir(
+        cliente, ot, edp, accion="pedir_respaldo", comentario="Falta foto de pernos"
+    )
+    linea = con_comentario.json()["lineas"][0]
+    assert linea["motivo_revision"] == "Respaldo pedido al capataz"
+    assert linea["detalle"][0]["comentario"] == "Falta foto de pernos"
+
+
+def test_no_se_envia_con_partidas_por_revisar(cliente, ot, obra, db) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.6"))
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+
+    respuesta = cliente.post(f"/edp/{edp['id']}/enviar", headers=ot)
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["detail"]["mensaje"] == (
+        "Hay partidas por revisar antes de enviar: E-01."
+    )
+
+
+def test_validar_en_lote_sobre_el_umbral(cliente, ot, obra, db) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.92"))
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+
+    respuesta = cliente.post(f"/edp/{edp['id']}/validar-lote", headers=ot)
+
+    assert respuesta.status_code == 200, respuesta.text
+    assert respuesta.json()["validados"] == 1
+    assert respuesta.json()["edp"]["lineas"][0]["detalle"][0]["estado"] == "validado"
+
+
+def test_enviar_valida_lo_que_esta_sobre_el_umbral(cliente, ot, obra, db) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.92"))
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+
+    enviado = cliente.post(f"/edp/{edp['id']}/enviar", headers=ot).json()
+
+    assert enviado["estado"] == "enviado"
+    assert enviado["lineas"][0]["detalle"][0]["estado"] == "validado"
+    estado = db.scalar(select(AvancePropuesto.estado))
+    assert estado == "validado"
+
+
+def test_capataz_no_decide(cliente, ot, como, obra, db) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.6"))
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+
+    assert _decidir(cliente, como("capataz"), edp, accion="validar").status_code == 403
+    assert _decidir(cliente, como("mandante"), edp, accion="validar").status_code == 403
+
+
+def test_lista_del_proyecto_para_el_mandante(cliente, ot, como, mandante_de, obra, db) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.6"))
+    _armar(cliente, ot, obra["contrato"], CORTE_1)
+
+    lista = cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=mandante_de(obra["minera"]))
+
+    assert lista.status_code == 200, lista.text
+    [edp] = lista.json()
+    assert (edp["contrato_codigo"], edp["numero"], edp["por_revisar"]) == ("CT-1", 1, 1)
+    capataz = cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=como("capataz"))
+    assert capataz.status_code == 403
+
+
+def test_validacion_parcial_no_se_repite_en_el_siguiente_periodo(cliente, ot, obra, db) -> None:
+    _avance(db, obra, 1, date(2026, 11, 20), "1", estado="propuesto", confianza=D("0.6"))
+    edp = _armar(cliente, ot, obra["contrato"], CORTE_1).json()
+    edp = _decidir(cliente, ot, edp, accion="validar_parcial", porcentaje=70).json()
+    assert edp["lineas"][0]["cantidad_periodo"] == 42
+    cliente.post(f"/edp/{edp['id']}/enviar", headers=ot)
+
+    # Sin avance nuevo, el EDP siguiente paga completo el 30 % que quedó pendiente.
+    siguiente = _armar(cliente, ot, obra["contrato"], CORTE_2).json()
+
+    linea = siguiente["lineas"][0]
+    assert (linea["cantidad_anterior"], linea["cantidad_periodo"]) == (42, 18)
+    assert linea["cantidad_acumulada"] == 60

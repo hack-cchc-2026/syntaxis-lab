@@ -449,6 +449,22 @@ def sembrar_obra(db: Session, proyectos: dict[str, Proyecto], roles: dict[str, R
             proyecto.mandante_id = empresas[MANDANTE_DE[codigo]].id
         turnos_por_proyecto[codigo] = _sembrar_catalogos(db, proyecto)
 
+    # Cada persona con rol mandante queda en la empresa mandante de su proyecto (RF-ROL-05).
+    for proyecto in proyectos.values():
+        if proyecto.mandante_id is None:
+            continue
+        mandantes = db.scalars(
+            select(Persona)
+            .join(Perfil, Perfil.persona_id == Persona.id)
+            .where(
+                Perfil.proyecto_id == proyecto.id,
+                Perfil.rol_id == roles["mandante"].id,
+                Persona.empresa_id.is_(None),
+            )
+        )
+        for persona in mandantes:
+            persona.empresa_id = proyecto.mandante_id
+
     pcs = proyectos["PCS"]
     pcs.inicio = pcs.inicio or INICIO_OBRA
     pcs.termino = pcs.termino or date(2027, 3, 26)
