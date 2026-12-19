@@ -235,7 +235,7 @@ h4 { font-size: 15px }
 
 /* Gerencia */
 .ger { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 24px; align-items: start }
-@media (max-width: 1000px) { .ger { grid-template-columns: minmax(0, 1fr) } .ger-chat { position: static !important; max-height: none !important } }
+@media (max-width: 1000px) { .ger { grid-template-columns: minmax(0, 1fr) } .ger-chat:not(.flot) { position: static !important; max-height: none !important } }
 .ger-main { display: grid; gap: 16px }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px }
 .kpis > div { background: var(--card); border-radius: var(--r); padding: 14px 16px; box-shadow: var(--sh); display: grid }
@@ -424,7 +424,6 @@ h4 { font-size: 15px }
 .chart .lab { font-size: 11px; fill: var(--ink); font-weight: 600 }
 .leg { display: flex; gap: 12px; font-size: 12.5px; margin-bottom: 4px }
 .ctip { font-size: 12.5px; color: var(--soft); margin-top: 4px }
-.fab { position: fixed; right: 20px; bottom: 20px; z-index: 30; display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: var(--radius-md); padding: 14px 20px; background: var(--primary); color: #fff; font-weight: 600; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); cursor: pointer }
 .ger-chat > .card-h { padding: 0 16px }
 .ger-chat.flot { position: fixed; top: auto; max-height: none; right: 20px; bottom: 20px; width: min(420px, calc(100vw - 24px)); height: min(640px, calc(100vh - 110px)); z-index: 30; box-shadow: 0 10px 40px rgba(0, 0, 0, .22); display: flex; flex-direction: column }
 .ger-chat.flot .gchat { flex: 1; min-height: 0 }
@@ -628,7 +627,6 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .activity li svg, .pulse { color: var(--accent) }
 .pulse { background: var(--accent) }
 .spin { border-top-color: var(--accent) }
-.fab { border-radius: var(--radius-sm); background: var(--primary) }
 .sheet { border-radius: var(--r) }
 .seg, .seg button { border-radius: var(--radius-sm) }
 .subtabs button, .presets button { border-radius: var(--radius-sm) }
@@ -771,5 +769,10 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 /* Pregúntale a Rito: el chat de oficina lleva la cara de Rito */
 .chat-rito { display: flex; align-items: center; gap: calc(var(--spacing) * 2) }
 .chat-rito img { width: calc(var(--spacing) * 8); height: calc(var(--spacing) * 8); border-radius: 50%; flex: none }
-.fab:has(.fab-rito) { padding-left: calc(var(--spacing) * 2.5) }
-.fab-rito { width: calc(var(--spacing) * 8); height: calc(var(--spacing) * 8); border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--color-on-primary) }
+/* Botón flotante: solo la cara de Rito, redonda, con anillo blanco para que se separe de cualquier fondo */
+.fab { position: fixed; right: calc(var(--spacing) * 5); bottom: calc(var(--spacing) * 5); z-index: 30; display: block; width: calc(var(--spacing) * 16); height: calc(var(--spacing) * 16); padding: 0; border: 3px solid var(--color-on-primary); border-radius: 50%; overflow: hidden; background: var(--primary); box-shadow: 0 6px 24px rgba(0, 0, 0, .22); cursor: pointer; transition: transform .15s ease, box-shadow .15s ease }
+.fab img { display: block; width: 100%; height: 100%; object-fit: cover }
+.fab:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0, 0, 0, .28) }
+.fab:focus-visible { outline-offset: 3px }
+@media (max-width: 520px) { .fab { right: calc(var(--spacing) * 4); bottom: calc(var(--spacing) * 4); width: calc(var(--spacing) * 14); height: calc(var(--spacing) * 14) } .ger-chat.flot { right: calc(var(--spacing) * 3); bottom: calc(var(--spacing) * 3) } }
+@media (prefers-reduced-motion: reduce) { .fab { transition: none } .fab:hover { transform: none } }

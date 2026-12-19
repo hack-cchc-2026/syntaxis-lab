@@ -1084,9 +1084,12 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   const [files, setFiles] = useState([])
   const [live, setLive] = useState(null)
   const end = useRef(null)
+  const pregunta = useRef(null)
   const voz = useNotaDeVoz()
   const busy = act?.path === '/api/gerencia'
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [s.chat_gerencia.length, live])
+  // Al abrir el chat flotante, el foco va a la pregunta (en pantallas táctiles no, para no abrir el teclado)
+  useEffect(() => { if (flotante && window.matchMedia?.('(pointer: fine)').matches) pregunta.current?.focus() }, [flotante])
   const ask = async (text) => {
     if (busy) return
     const audio = voz.grabando ? await voz.terminar() : null
@@ -1104,7 +1107,7 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
     ? `Hola. Tengo la bandeja, el EDP, el programa y los documentos. Hoy hay **${s.bandeja_total} ${s.bandeja_total === 1 ? 'cosa' : 'cosas'} por revisar** y ${protocolos} ${protocolos === 1 ? 'protocolo que retiene' : 'protocolos que retienen'} cobro. ¿Partimos por ahí?`
     : `Hola. Tengo el avance, los costos, la seguridad, el EDP y el programa. Hoy destaco dos cosas: vamos **${k.dias_desfase_hoy} días detrás**, sobre todo por mecánica, y el EDP N° 3 puede salir el mismo día de corte por **${mm(s.edp.totales.neto)}**. ¿Por dónde partimos?`
   return (
-    <aside className={'ger-chat card' + (flotante ? ' flot' : '')} aria-label="Chat con Rito">
+    <aside className={'ger-chat card' + (flotante ? ' flot' : '')} aria-label="Chat con Rito" onKeyDown={(e) => { if (flotante && e.key === 'Escape') onClose() }}>
       <div className="card-h"><h3 className="chat-rito"><img src={RITO_LOGO} alt="" />Pregúntale a Rito</h3>{flotante && <button className="btn icon sm" aria-label="Cerrar chat" onClick={onClose}><Icon n="x" s={16} /></button>}</div>
       <div className="gchat">
         {s.chat_gerencia.length === 0 && !live && <div className="gmsg assistant"><Md text={saludo} /></div>}
@@ -1126,7 +1129,7 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
           <Grabando voz={voz} />
         </> : <>
           <label className="clip" title="Adjuntar foto, video, PDF o Excel"><Icon n="clip" /><input type="file" accept={ACEPTA} multiple aria-label="Adjuntar archivos" onChange={(e) => { setFiles([...files, ...e.target.files]); e.target.value = '' }} /></label>
-          <input id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
+          <input ref={pregunta} id={flotante ? 'pregunta-flot' : 'pregunta-gerencia'} value={q} placeholder="Escribe tu pregunta" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ask(q)} />
         </>}
         {!voz.grabando && !q && !files.length && vozDisponible
           ? <button className="sendbtn" aria-label="Grabar nota de voz" disabled={busy} onClick={voz.grabar}><Icon n="mic" /></button>
@@ -1135,9 +1138,17 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
     </aside>
   )
 }
+// Botón flotante: solo la cara de Rito. Al cerrar el chat, el foco vuelve al botón.
 function ChatFlotante({ rol }) {
   const [open, setOpen] = useState(false)
-  return open ? <ChatObra rol={rol} flotante onClose={() => setOpen(false)} /> : <button className="fab" onClick={() => setOpen(true)}><img className="fab-rito" src={RITO_LOGO} alt="" />Pregúntale a Rito</button>
+  const fab = useRef(null)
+  const estabaAbierto = useRef(false)
+  useEffect(() => {
+    if (!open && estabaAbierto.current) fab.current?.focus()
+    estabaAbierto.current = open
+  }, [open])
+  return open ? <ChatObra rol={rol} flotante onClose={() => setOpen(false)} />
+    : <button ref={fab} className="fab" aria-label="Pregúntale a Rito" title="Pregúntale a Rito" onClick={() => setOpen(true)}><img src={RITO_LOGO} alt="" /></button>
 }
 
 /* ============================================================ FICHA DEL PROYECTO */

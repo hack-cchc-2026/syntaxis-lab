@@ -42,7 +42,7 @@ Para desarrollar el frontend con recarga: `npm run dev` en `frontend/` (puerto 5
 | Planificación | Programa Primavera P6 (PBC) a nivel 4, una actividad por IWP, bajado a steps con las sub-etapas de la BMP (SUM/PRE/CON/ENT, % físico y % pago). Importa un `.xer` (trae uno de ejemplo), muestra nuevas actividades y cambios de fecha y los aplica; exporta el `.xer` con los cambios. Programa trisemanal con restricciones y PPC, revisado por IA. Tareas nuevas desde el sistema o desde el chat del capataz, con aprobación de oficina técnica; quedan fuera del PBC hasta que el mandante las autorice. BMP estándar y contrato ficticio. |
 | Ficha del proyecto (clic en el nombre arriba) | Datos del contrato, dirección y ubicación, plano esquemático de la faena, dotación por cuadrilla y turno e indirectos, organigrama de terreno. |
 | War room | Indicadores de plazo (avance, SPI, término proyectado, PPC), costo (CPI, EAC, factor de rendimiento), recursos, seguridad (IF, IG, días sin accidentes), calidad, ingeniería y comercial, con estado y tendencias semanales. |
-| Gerencia | KPIs, curva S, impacto en pesos del atraso, resumen de las 7:30 y chat con la obra en **streaming** con preguntas de seguimiento sugeridas. |
+| Gerencia | KPIs, curva S, impacto en pesos del atraso, resumen de las 7:30 y chat con Rito en **streaming** con preguntas de seguimiento sugeridas. |
 
 Mientras la IA trabaja, un panel muestra cada paso ("Identifiqué al capataz", "Cargué 10 tareas", "Claude está escribiendo… 300 caracteres") y el texto aparece de a poco.
 
