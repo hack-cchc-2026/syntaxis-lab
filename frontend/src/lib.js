@@ -7,6 +7,8 @@ export const mm = (n) => '$' + (Math.round((n || 0) / 1e5) / 10).toLocaleString(
 export const pct = (x, d = 0) => ((x || 0) * 100).toFixed(d).replace('.', ',') + '%'
 export const css = (x) => Math.max(0, Math.min(1, x || 0)) * 100 + '%'
 export const num = (x) => (Math.round((x || 0) * 100) / 100).toLocaleString('es-CL')
+// Pasa a minúsculas sin tocar siglas (END, PDF, BMP)
+export const minus = (t) => (t || '').replace(/\S+/g, (w) => (/^[A-ZÁÉÍÓÚÑ]{2,}$/.test(w) ? w : w.toLowerCase()))
 export const fecha = (iso) => { const [y, m, d] = iso.split('-'); return `${d}-${m}-${y}` }
 export const shortModel = (m) => (m || '').replace('claude-', '').replace(/-(\d)-(\d)$/, ' $1.$2').replace(/^./, (c) => c.toUpperCase())
 

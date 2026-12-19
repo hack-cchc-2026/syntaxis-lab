@@ -9,8 +9,10 @@ import bombas from '../../../samples/terreno/bombas-pulpa-bp01-bp04.jpg'
 import piping from '../../../samples/terreno/piping-agua-proceso-rack.jpg'
 import bandejas from '../../../samples/terreno/bandejas-electricas-chancado.jpg'
 import grating from '../../../samples/terreno/grating-barandas-plataforma.jpg'
+import protocoloTorque from '../../../samples/terreno/protocolo-torque-ejes-1-3.jpg'
 
 // chat: cuadrilla-turno; step: tarea; de/a: avance antes y después; estado: validada o pendiente (queda en la bandeja de OT)
+// escenario: solo aparece en esa demo; sinVincular: el capataz mandó un documento que nadie asoció a su tarea
 export const REPORTES = [
   { chat: 'C1-D', fecha: '2026-10-26', hora: '16:40', foto: columnas, step: 'IWP-111-S3', de: 0.8, a: 1, enChat: false,
     texto: 'Columnas eje A montadas, las 8. Quedan con aplomado provisorio para topografía.' },
@@ -39,4 +41,7 @@ export const REPORTES = [
   { chat: 'C4-D', fecha: '2026-12-18', hora: '16:46', foto: piping, step: 'IWP-223-S3', de: 0.35, a: 0.5,
     texto: 'Soldamos 6 juntas en el rack de agua de proceso. END mañana a primera hora.',
     respuesta: 'Bien Ana, **soldadura de terreno** queda en 50%. Para cerrarla se necesita el **reporte de END**; avísame cuando llegue el inspector.' },
+  { chat: 'C2-D', fecha: '2026-12-18', hora: '17:10', foto: protocoloTorque, step: 'IWP-211-S5', de: 1, a: 1, escenario: 'documentos', sinVincular: true,
+    texto: 'Te dejo la foto del papel del apriete de los ejes 1 a 3, ya lo firmó el supervisor.',
+    respuesta: 'Gracias Pedro, la guardé. Se la paso a oficina técnica.' },
 ]

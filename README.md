@@ -60,6 +60,15 @@ La semilla trae toda la documentación completa; lo único que frena el EDP es e
 
 El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
 
+### Demo 2: faltan documentos
+
+En la barra lateral, **Escenario de la demo** cambia a "Demo 2: faltan documentos" (o abre la web con `?demo=documentos`). Ahí todo el avance físico está completo y faltan tres documentos que exige la BMP. Rito trata de conseguirlos solo:
+
+1. Oficina técnica: "Conseguir con Rito". Rito busca primero en lo que ya llegó (encuentra el protocolo de torque en una foto del chat de un capataz y lo deja anotado) y pide el resto al capataz del turno en curso (día de 08:00 a 20:00, noche el resto), con un borrador prellenado para firmar.
+2. Capataz: le llega un aviso al teléfono (en la APK pide permiso de notificaciones la primera vez). En el mensaje de Rito toca "Mandar foto o PDF"; Rito revisa que sea el documento pedido y que esté firmado, y cierra el pedido. Si el teléfono tiene elegido a otro capataz, un aviso arriba dice a quién se le pidió y "Ver su chat" lo abre.
+3. Si nadie responde, Rito recuerda a los 2 minutos y a los 4 escala: se lo pide también al capataz del otro turno y lo deja en la bandeja de oficina técnica ("Hacer seguimiento ahora" lo adelanta).
+4. Con el último documento, la validación pasa a "EDP listo para emitir" y se descarga la carpeta .zip.
+
 ## Publicar en Vercel (web instalable)
 
 El repositorio trae `vercel.json`: compila `frontend/` y publica `api/llm.js` y `api/settings.js` como funciones (el mismo puente a Claude del backend Python, sin estado).
@@ -82,7 +91,7 @@ Lo que reporta el capataz aparece en vivo en la web. Entre pestañas del mismo e
 
 ## App Android (APK)
 
-`movil/` empaqueta la misma web con Capacitor, pero muestra solo a Rito para el capataz: el chat para marcar avances (fotos, videos, PDF, planillas y notas de voz) y sus tareas del día. Esa misma vista se ve en la web con `?capataz` (por ejemplo https://syntaxis-lab.vercel.app/?capataz). El workflow **APK Android** de GitHub Actions la compila; en develop y main la publica en el release `apk`, así que se baja directo desde el teléfono en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk`. La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK. La versión se ve arriba a la derecha del chat, por ejemplo `v1.2.0 (42)`: el primer número sale de `frontend/package.json` (súbelo con cada entrega) y el de paréntesis es la compilación del workflow; el release `apk` muestra la misma versión en su título. Un push a una rama `feature/...` publica una APK de pruebas en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk-pruebas/rito.apk`, sin tocar la estable.
+`movil/` empaqueta la misma web con Capacitor, pero muestra solo a Rito para el capataz: el chat para marcar avances (fotos, videos, PDF, planillas y notas de voz) y sus tareas del día. Esa misma vista se ve en la web con `?capataz` (por ejemplo https://syntaxis-lab.vercel.app/?capataz). El workflow **APK Android** de GitHub Actions la compila; en develop y main la publica en el release `apk`, así que se baja directo desde el teléfono en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk`. La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK. La versión se ve arriba a la derecha del chat, por ejemplo `v1.2.0 (42)`: el primer número sale de `frontend/package.json` (súbelo con cada entrega) y el de paréntesis es la compilación del workflow; el release `apk` muestra la misma versión en su título. Hay una sola APK y una sola web: cada entrega se mezcla en develop, que publica la web en Vercel y la APK con la misma versión.
 
 Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci && npm run build`, luego `cd ../movil && npm ci && npm run android && cd android && ./gradlew assembleDebug`.
 

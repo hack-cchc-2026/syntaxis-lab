@@ -4,8 +4,8 @@ name: APK Android
 # La app trae la web adentro y pide Claude a la versión publicada: su URL sale de la entrada api_url
 # o de la variable del repositorio RITO_API_URL; si no hay ninguna, usa https://syntaxis-lab.vercel.app.
 # El runner de GitHub ya trae el Android SDK (ANDROID_HOME) con las licencias aceptadas.
-# Un push a develop o main publica la APK estable (release "apk"); un push a una rama feature/** publica
-# una APK de pruebas (release "apk-pruebas") sin tocar la estable.
+# Hay una sola APK: un push a develop o main la publica en el release "apk", con la misma versión que la web
+# de Vercel. Las ramas feature/** y los PR solo la compilan para revisar que no se rompa.
 on:
   workflow_dispatch:
     inputs:
@@ -13,10 +13,10 @@ on:
         description: URL de la web publicada en Vercel, sin / al final (ej. https://rito.vercel.app)
         required: false
   push:
-    branches: [develop, main, 'feature/**']
-    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml]
+    branches: [develop, main]
+    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml, .github/gradle/**]
   pull_request:
-    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml]
+    paths: [frontend/**, movil/**, samples/**, design/**, .github/workflows/apk.yml, .github/gradle/**]
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -63,6 +63,9 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('movil/package-lock.json') }}
           restore-keys: gradle-${{ runner.os }}-
+      # Además, las dependencias se bajan del espejo oficial de Google para Maven Central (no limita a los runners)
+      - name: Espejo de Maven Central
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/espejo.gradle ~/.gradle/init.d/
       - name: Web compilada para el teléfono
         run: npm ci && npm run build
         working-directory: frontend
@@ -105,18 +108,13 @@ jobs:
           REPO: ${{ github.repository }}
           VERSION: ${{ needs.apk.outputs.version }}
           BUILD: ${{ github.run_number }}
-          RAMA: ${{ github.ref_name }}
         run: |
-          if [ "$RAMA" = develop ] || [ "$RAMA" = main ]; then
-            TAG=apk
-            TITULO="Rito APK v$VERSION ($BUILD)"
-            NOTAS="APK de depuración de Rito, versión $VERSION, compilación $BUILD (commit ${GITHUB_SHA::7}). Se reemplaza con cada cambio en develop o main. La versión se ve en la app, arriba a la derecha del chat."
-          else
-            TAG=apk-pruebas
-            TITULO="Rito APK de pruebas v$VERSION ($BUILD)"
-            NOTAS="APK de pruebas de la rama $RAMA, versión $VERSION, compilación $BUILD (commit ${GITHUB_SHA::7}). No es la estable: la estable está en el release apk. La versión se ve en la app, arriba a la derecha del chat."
-          fi
+          TAG=apk
+          TITULO="Rito APK v$VERSION ($BUILD)"
+          NOTAS="APK de depuración de Rito, versión $VERSION, compilación $BUILD (commit ${GITHUB_SHA::7}). Se reemplaza con cada cambio en develop o main. La versión se ve en la app, arriba a la derecha del chat."
           gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$REPO" --prerelease \
             --target "$GITHUB_SHA" --title "$TITULO" --notes "$NOTAS"
           gh release upload "$TAG" rito.apk -R "$REPO" --clobber
           gh release edit "$TAG" -R "$REPO" --title "$TITULO" --notes "$NOTAS"
+          # Ya no hay APK de pruebas: se borra el release viejo para que quede una sola
+          gh release delete apk-pruebas -R "$REPO" --cleanup-tag --yes 2>/dev/null || true

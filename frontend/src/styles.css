@@ -793,3 +793,32 @@ input, select { border-color: var(--color-field); border-radius: var(--radius-sm
 .cap-right[hidden] { display: none }
 .cap.enfocado .phone { height: min(86vh, calc(var(--spacing) * 225)) }
 .who .btn { flex: none }
+
+/* ------------------------------------------------------------ documentos: pedidos, borrador y escenario de demo */
+.demo-esc { display: grid; gap: calc(var(--spacing) * 1); color: var(--color-nav-ink) }
+.demo-esc small { font-size: var(--text-xs); line-height: var(--text-xs--line-height); color: var(--color-nav-ink-2) }
+.demo-esc select { width: 100%; min-height: 40px; background: transparent; color: var(--color-nav-ink); border: 1px solid var(--color-nav-line); border-radius: var(--radius-sm); padding: 0 calc(var(--spacing) * 2) }
+.demo-esc select option { color: var(--color-ink); background: var(--color-surface) }
+.pedido-docs { display: grid; gap: calc(var(--spacing) * 2); margin-top: calc(var(--spacing) * 2) }
+.pedido-doc { display: grid; gap: calc(var(--spacing) * 1); padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3); background: var(--color-canvas); border-radius: var(--radius-sm) }
+.pedido-doc small { color: var(--soft) }
+.pedido-doc.ok { display: flex; align-items: center; gap: calc(var(--spacing) * 2) }
+.pedido-doc.ok svg { color: var(--ok); flex: none }
+.pedido-doc.ok span { display: grid }
+.pedido-acc { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2) }
+.pedido-acc label.btn { position: relative; cursor: pointer }
+.pedido-acc label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px }
+.pedido-acc label.btn.off { opacity: .6; pointer-events: none }
+.pedidos-abiertos { display: grid; gap: calc(var(--spacing) * 1); margin: calc(var(--spacing) * 2) 0; padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3); background: var(--amber-soft); border-left: 4px solid var(--amber); border-radius: var(--radius-sm) }
+.pedidos-abiertos p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2) }
+.pedidos-abiertos svg { flex: none; color: var(--ink) }
+.pedidos-abiertos span { flex: 1 1 200px }
+.val-aviso { display: flex; align-items: center; gap: calc(var(--spacing) * 2); margin: calc(var(--spacing) * 2) 0 0; padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3); background: var(--ok-soft); border-radius: var(--radius-sm) }
+.val-aviso svg { color: var(--ok); flex: none }
+.val-aviso span { flex: 1 }
+.sheet.borrador { width: min(640px, 100%) }
+.borr-info { display: grid; grid-template-columns: auto 1fr; gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3); margin: 0 }
+.borr-info dt { font-weight: 600 }
+.borr-info dd { margin: 0 }
+.borr-tabla { overflow-x: auto }
+.borr-tabla td.vacio { background: var(--color-warning-soft); min-width: calc(var(--spacing) * 16) }
