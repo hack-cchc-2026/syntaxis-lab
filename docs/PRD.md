@@ -65,7 +65,7 @@ Prioridad MoSCoW. Lo marcado **Debe** es lo mínimo para la demo del domingo 20 
 - **Podría**: pedir cambios al programa en lenguaje natural ("mueve el grating al lunes y avísale a Pedro").
 
 ### 5.4 App Android del capataz ("amigo de obra")
-El asistente de la app se llama **Rito**: un maestro de obra con casco amarillo, bigote y chaleco reflectante naranjo (`design/avatar/rito.png`, cara en `rito-cara.png`). Rito habla primero, tutea, usa frases cortas y nunca menciona montos.
+El asistente de la app se llama **Rito**: un maestro de obra con casco amarillo, bigote y chaleco reflectante naranjo (`design/avatar/`, con cinco poses para cada estado de la conversación y el ícono de la app). Rito habla primero, tutea, usa frases cortas y nunca menciona montos.
 
 - **Debe**: ingreso con Google o correo; tareas del turno; reportar avance con foto, audio o texto; respuesta del agente con lo que registró (tarea, cantidad, avance físico).
 - **Debe**: el capataz no ve el estado de pago, montos ni precios en ninguna pantalla ni respuesta del agente.

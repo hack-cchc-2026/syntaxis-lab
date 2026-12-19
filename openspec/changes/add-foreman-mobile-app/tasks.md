@@ -24,6 +24,6 @@
 
 ## 5. Rito y revisión de UI/UX
 
-- [ ] 5.1 Encabezado y burbujas con el avatar de Rito (`design/avatar/rito-cara.png` reducida); verificar escenario "Bienvenida del turno" (RF-MOV-12)
+- [ ] 5.1 Encabezado y burbujas con el avatar de Rito (`design/avatar/rito-cara.png` reducida) y la pose según el estado (saluda, piensa, celebra, lluvia, foto; ver `design/avatar/README.md`); ícono adaptativo en `app.json`; verificar escenario "Bienvenida del turno" (RF-MOV-12) y que la pose "celebra" nunca se asocie al EDP en la app
 - [ ] 5.2 Aplicar la revisión `docs/revisiones/2026-12-19-ui-ux-direccion-a.md`: objetivos de 48 dp (barra inferior con `min-h-12 flex-1`), texto base 16 px, aviso sin señal con cola, estado "En cola / Enviado" en cada foto, progreso de Rito ("Revisando la foto…"); verificar escenario "Con guantes"
 - [ ] 5.3 Pedir revisión al agente `revisor-ui-ux` antes de cerrar el change y resolver sus bloqueantes
