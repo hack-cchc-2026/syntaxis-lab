@@ -86,6 +86,26 @@ describe('oficina técnica gestiona lo que dice el mandante', () => {
   })
 })
 
+describe('lecciones del mandante', () => {
+  it('repetir un comentario conserva su lección y uno nuevo no repite id', async () => {
+    const s = await estado()
+    const [a, b] = s.edp.lineas.filter((x) => x.monto > 0)
+    const l1 = (await llamar(`/api/edp/linea/${a.codigo}`, { accion: 'observada', comentario: 'Falta firma del ITO' }))
+      .leccion
+    const l2 = (await llamar(`/api/edp/linea/${b.codigo}`, { accion: 'observada', comentario: 'Fotos sin fecha' }))
+      .leccion
+    const l1b = (await llamar(`/api/edp/linea/${a.codigo}`, { accion: 'observada', comentario: 'Falta firma del ITO' }))
+      .leccion
+    const l3 = (
+      await llamar(`/api/edp/linea/${b.codigo}`, { accion: 'respaldo', comentario: 'Falta el plano as built' })
+    ).leccion
+    expect(l1b.id).toBe(l1.id)
+    const ids = (await estado()).lecciones.map((x) => x.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect([l1.id, l2.id, l3.id]).toEqual(expect.arrayContaining(ids.slice(-3)))
+  })
+})
+
 describe('fotos del capataz en el BIM', () => {
   it('cada foto queda en el IWP de su tarea', async () => {
     const s = await estado()
