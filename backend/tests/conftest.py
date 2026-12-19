@@ -161,3 +161,15 @@ def crear_persona(
         return persona
 
     return _crear
+
+
+@pytest.fixture
+def como(firmar: Firmador, crear_persona: Callable[..., Persona]) -> Callable[..., dict[str, str]]:
+    """Cabeceras de una persona nueva con `rol` en el proyecto dado (por defecto PCS)."""
+
+    def _como(rol: str, proyecto: str = "PCS") -> dict[str, str]:
+        correo = f"{rol}.{uuid.uuid4().hex[:6]}@prueba.example"
+        persona = crear_persona(correo, {proyecto: rol})
+        return auth(firmar(sub=persona.auth_uid, email=correo))
+
+    return _como

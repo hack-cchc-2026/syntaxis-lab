@@ -1,4 +1,4 @@
-"""Semilla sintética de acceso: roles, matriz de permisos, proyectos y personas por rol.
+"""Semilla sintética: roles, permisos, proyectos, personas por rol y la obra de la demo.
 
 Uso (desde backend/):
     uv run python -m app.seed            # roles, permisos, proyectos y personas
@@ -21,6 +21,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.matriz import ROLES, permisos_iniciales
 from app.models import Perfil, Permiso, Persona, Proyecto, Rol
+from app.seed_obra import sembrar_obra
 
 PROYECTOS: list[tuple[str, str, str]] = [
     ("PCS", "Planta Concentradora Sur", "Camino a planta km 12, Región de Antofagasta"),
@@ -83,6 +84,8 @@ def sembrar_demo(db: Session) -> None:
             clave = (proyectos[codigo].id, roles[rol].id)
             if clave not in actuales:
                 db.add(Perfil(persona_id=persona.id, proyecto_id=clave[0], rol_id=clave[1]))
+    db.flush()
+    sembrar_obra(db, proyectos, roles)
     db.commit()
 
 
@@ -130,6 +133,7 @@ def main() -> None:
         sembrar_demo(db)
     print(
         f"Semilla lista: {len(ROLES)} roles, {len(PROYECTOS)} proyectos, {len(PERSONAS)} personas"
+        " con ingreso y la obra de la demo (contrato, partidas con BMP, cuadrillas y AWP)"
     )
     if args.auth:
         crear_usuarios_auth(_clave_semilla())

@@ -1,4 +1,7 @@
-"""Las migraciones crean las tablas de acceso y coinciden con los modelos (tarea 1.4)."""
+"""Las migraciones crean las tablas y coinciden con los modelos.
+
+add-auth-roles 1.4 y add-master-data 1.1; toda tabla queda cerrada a la API de datos.
+"""
 
 from collections.abc import Iterator
 
@@ -12,7 +15,29 @@ from sqlalchemy.exc import IntegrityError
 from alembic import command
 from app.db import Base
 
-TABLAS = {"persona", "rol", "permiso", "proyecto", "perfil", "auditoria", "invitacion"}
+TABLAS = {
+    "persona",
+    "rol",
+    "permiso",
+    "proyecto",
+    "perfil",
+    "auditoria",
+    "invitacion",
+    "empresa",
+    "contrato",
+    "partida",
+    "turno",
+    "cuadrilla",
+    "cuadrilla_turno",
+    "cwa",
+    "cwp",
+    "iwp",
+    "causa_no_avance",
+    "dia_no_laborable",
+    "plantilla_bmp",
+    "bmp",
+    "sub_etapa",
+}
 ROLES_API = ("anon", "authenticated")
 
 
