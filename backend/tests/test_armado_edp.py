@@ -297,7 +297,9 @@ def test_mandante_no_ve_el_borrador_ni_lo_interno(cliente, ot, mandante_de, obra
 
     visto = cliente.get(f"/edp/{edp['id']}", headers=mandante).json()
     detalle = visto["lineas"][0]["detalle"][0]
-    assert "confianza" not in detalle and "comentario" not in detalle
+    assert not {"confianza", "comentario", "explicacion", "estado", "avance_id", "fotos"} & set(
+        detalle
+    )
     assert visto["lineas"][0]["motivo_revision"] is None
     assert len(cliente.get(f"/proyectos/{obra['pcs'].id}/edp", headers=mandante).json()) == 1
 

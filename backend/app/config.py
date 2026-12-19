@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Sin key la demo corre en modo simulado (RNF-02).
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5-5"
+    # low, medium, high, xhigh o max. En Opus 5.5 el pensamiento siempre está activo.
+    anthropic_effort: str = "medium"
+    # Carpeta de las fotos de los reportes (en producción, Supabase Storage).
+    evidencia_dir: str = "evidencia"
 
 
 @lru_cache

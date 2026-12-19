@@ -131,8 +131,17 @@ def _visible(ctx: ContextoAcceso, contrato: Contrato, edp: Edp | None = None) ->
     return edp is None or edp.estado != EstadoEdp.EN_REVISION
 
 
-# Lo que el mandante no ve del detalle: confianza del agente y comentarios internos de OT.
-CAMPOS_INTERNOS = ("confianza", "comentario")
+# Lo que el mandante no ve del detalle: el trabajo interno de oficina técnica (estado y
+# confianza del avance, explicación del agente, comentarios) y los reportes del capataz.
+CAMPOS_INTERNOS = (
+    "avance_id",
+    "estado",
+    "confianza",
+    "explicacion",
+    "comentario",
+    "reporte_id",
+    "fotos",
+)
 
 
 def _para_mandante(edp: Edp) -> dict[str, Any]:
