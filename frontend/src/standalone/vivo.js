@@ -13,9 +13,15 @@ const deArrays = (o) =>
 
 export const instantanea = (s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, JSON.stringify(v)]))
 
+// up: lo nuevo o cambiado; orden: los ids como quedaron; fuera: los que este dispositivo sacó
 function difArray(viejo, nuevo) {
   const antes = new Map((Array.isArray(viejo) ? viejo : []).map((x) => [String(x?.id), JSON.stringify(x)]))
-  return { up: nuevo.filter((x) => antes.get(String(x.id)) !== JSON.stringify(x)), orden: nuevo.map((x) => x.id) }
+  const quedan = new Set(nuevo.map((x) => String(x.id)))
+  return {
+    up: nuevo.filter((x) => antes.get(String(x.id)) !== JSON.stringify(x)),
+    orden: nuevo.map((x) => x.id),
+    fuera: [...antes.keys()].filter((id) => !quedan.has(id)),
+  }
 }
 
 // Diferencias entre una instantánea anterior y el estado actual
@@ -44,7 +50,13 @@ export function aplicarParche(s, ops) {
     const base = (op.sub !== undefined ? s[op.k][op.sub] : s[op.k]) || []
     const m = new Map((Array.isArray(base) ? base : []).map((x) => [String(x.id), x]))
     for (const x of op.up) m.set(String(x.id), x)
-    const arr = op.orden.map((id) => m.get(String(id))).filter(Boolean)
+    // Lo que se agregó acá mientras el otro dispositivo cambiaba la misma lista no se pierde: va al final
+    const enOrden = new Set(op.orden.map(String)),
+      fuera = new Set((op.fuera || []).map(String))
+    const propios = (Array.isArray(base) ? base : []).filter(
+      (x) => !enOrden.has(String(x.id)) && !fuera.has(String(x.id)),
+    )
+    const arr = [...op.orden.map((id) => m.get(String(id))).filter(Boolean), ...propios]
     if (op.sub !== undefined) s[op.k][op.sub] = arr
     else s[op.k] = arr
   }
@@ -68,13 +80,13 @@ export const desempacar = ({ txt, imgs = [] }) =>
 export const pesoDe = (p) => p.txt.length + p.imgs.reduce((a, x) => a + x.length, 0)
 
 // Canales: BroadcastChannel siempre; Supabase si /api/settings entrega la URL y la clave publishable
-export function crearCanales({ alRecibir, alCambiarEstado }) {
+export function crearCanales({ alRecibir, alCambiarEstado, sala = 'obra-demo' }) {
   const yo = Math.random().toString(36).slice(2, 8)
   const estado = { conectado: false, via: [], yo }
   const salidas = []
   const recibir = (m) => m && m.de !== yo && alRecibir(m)
   if (typeof BroadcastChannel !== 'undefined') {
-    const bc = new BroadcastChannel('rito-vivo')
+    const bc = new BroadcastChannel(`rito-vivo-${sala}`)
     bc.onmessage = (e) => recibir(e.data)
     salidas.push((m) => bc.postMessage(m))
     estado.via.push('pestañas')

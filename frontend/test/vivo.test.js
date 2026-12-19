@@ -33,6 +33,25 @@ describe('parches en vivo', () => {
     expect(b).toEqual(a)
   })
 
+  it('no pierde lo que otro dispositivo agregó a la misma lista al mismo tiempo', () => {
+    const a = base(),
+      b = base()
+    const antes = instantanea(a)
+    a.chats['C1-D'].push({ id: 'a-1', de: 'agente', texto: 'Oficina técnica pide un documento' })
+    b.chats['C1-D'].push({ id: 'b-1', de: 'capataz', texto: 'Terminamos el izaje' })
+    aplicarParche(b, parche(antes, a))
+    expect(b.chats['C1-D'].map((m) => m.id)).toEqual([1, 'a-1', 'b-1'])
+  })
+
+  it('lo que el otro dispositivo sacó de una lista se saca también acá', () => {
+    const a = base(),
+      b = base()
+    const antes = instantanea(a)
+    a.steps = a.steps.filter((x) => x.id !== 'A-S2')
+    aplicarParche(b, parche(antes, a))
+    expect(b.steps.map((x) => x.id)).toEqual(['A-S1'])
+  })
+
   it('sin cambios no hay parche', () => {
     const a = base()
     expect(parche(instantanea(a), a)).toEqual([])

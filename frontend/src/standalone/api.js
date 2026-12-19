@@ -112,7 +112,7 @@ function kpis(steps) {
   const spiT = Math.max(diffDays(es, D.INICIO), 1) / Math.max(diffDays(D.HOY, D.INICIO), 1)
   const proy = addDays(D.INICIO, Math.round(dur / spiT))
   const atraso = Math.max(diffDays(proy, ctr), 0)
-  const edp = calcularEdp(steps, {}, [])
+  const edp = calcularEdp(steps, {}, [], S.cumplimiento)
   return {
     avance_real: ev / total, avance_programado: pv / total, spi: pv ? ev / pv : 1, spi_t: spiT,
     dias_desfase_hoy: diffDays(D.HOY, es), termino_proyectado: proy, termino_contractual: ctr, dias_atraso: atraso,
@@ -360,7 +360,7 @@ function nuevo() {
   for (const k of Object.keys(IWP)) if (IWP[k].nuevo) delete IWP[k]
   const evidencias = reportesPrevios(chats)
   return { steps: clone(D.steps), chats, evidencias, revision: {}, analisis_edp: null, resumen_manana: null, chat_gerencia: [], bitacora: [], entregas: {}, cnc: [],
-    propuestas: [], importacion: null, revision_plan: null, rev_pbc: 'B', cumplimiento: clone(D.CUMPLIMIENTO), pedidos: [], documentos: [] }
+    propuestas: [], importacion: null, revision_plan: null, rev_pbc: 'B', cumplimiento: clone(D.CUMPLIMIENTO), pedidos: [], documentos: [], iwp_nuevos: {} }
 }
 // Reportes de días anteriores (con foto) para que la demo parta con historia: quedan en el chat del capataz,
 // como respaldo fotográfico del EDP y, si estaban dudosos, en la bandeja de oficina técnica.
@@ -1008,24 +1008,33 @@ function paquete(ops) {
   const p = empacar(ops)
   return pesoDe(p) > MAX_REALTIME ? { ...p, imgs: p.imgs.map(() => '') } : p // muy pesado: va sin fotos
 }
+// Los IWP creados en este dispositivo (P6 importado o tarea nueva aprobada) viven en IWP, fuera de S:
+// se copian a S para que viajen con el parche, y al recibir se restauran
+const copiarIwp = () => { S.iwp_nuevos = clone(iwpExtra()) }
+function restaurarIwp() {
+  for (const k of Object.keys(IWP)) if (IWP[k].nuevo && !S.iwp_nuevos?.[k]) delete IWP[k]
+  Object.assign(IWP, clone(S.iwp_nuevos || {}))
+}
 function difundir(antes, ruta) {
   if (!VIVO || NO_DIFUNDIR.test(ruta)) return
   if (ruta === '/api/reset') return VIVO.enviar({ tipo: 'reset' })
+  copiarIwp()
   const ops = parche(antes, S)
   if (ops.length) VIVO.enviar({ tipo: 'parche', p: paquete(ops) })
 }
 function recibir(m) {
   if (m.tipo === 'reset') { S = sembrar(); avisar('Se reinició la demo en otro dispositivo') }
-  else if (m.tipo === 'parche') { const ops = desempacar(m.p); const txt = describirCambio(ops); aplicarParche(S, ops); avisar(txt) }
+  else if (m.tipo === 'parche') { const ops = desempacar(m.p); const txt = describirCambio(ops); aplicarParche(S, ops); restaurarIwp(); avisar(txt) }
   else if (m.tipo === 'hola') {
     // Llegó otro dispositivo: le mando lo que cambió desde la semilla (si otro ya respondió, no repito)
     clearTimeout(respondiendo)
-    respondiendo = setTimeout(() => { const ops = parche(SEMILLA, S); if (ops.length) VIVO.enviar({ tipo: 'estado', para: m.de, p: paquete(ops) }) }, 150 + Math.random() * 600)
+    respondiendo = setTimeout(() => { copiarIwp(); const ops = parche(SEMILLA, S); if (ops.length) VIVO.enviar({ tipo: 'estado', para: m.de, p: paquete(ops) }) }, 150 + Math.random() * 600)
   } else if (m.tipo === 'estado') {
     if (m.para !== VIVO.estado.yo) return clearTimeout(respondiendo)
     if (alDia) return
     alDia = true
     aplicarParche(S, desempacar(m.p))
+    restaurarIwp()
     avisar('Al día con lo que pasó en los otros dispositivos')
   }
 }
@@ -1052,7 +1061,7 @@ export async function install({ server = false } = {}) {
   } else refreshSample()
   // En vivo: entre pestañas siempre; entre dispositivos si la versión publicada entrega Supabase
   if (typeof document !== 'undefined') {
-    VIVO = crearCanales({ alRecibir: recibir, alCambiarEstado: () => window.dispatchEvent(new Event('edp-refresh')) })
+    VIVO = crearCanales({ sala: SALA, alRecibir: recibir, alCambiarEstado: () => window.dispatchEvent(new Event('edp-refresh')) })
     if (VIVO_CFG) VIVO.supabase({ ...VIVO_CFG, sala: SALA }).catch(() => { /* sin Realtime: sigue local */ })
     VIVO.enviar({ tipo: 'hola' })
   }
