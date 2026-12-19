@@ -70,7 +70,7 @@ La clave vive solo en Vercel; el panel de IA de la versión publicada no acepta 
 
 ## App Android (APK)
 
-`movil/` empaqueta la misma web con Capacitor. El workflow **APK Android** de GitHub Actions la compila y deja `rito.apk` como artefacto del run (Actions → APK Android → último run → Artifacts). La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK.
+`movil/` empaqueta la misma web con Capacitor. El workflow **APK Android** de GitHub Actions la compila; en develop y main la publica en el release `apk`, así que se baja directo desde el teléfono en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk`. La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK.
 
 Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci && npm run build`, luego `cd ../movil && npm ci && npm run android && cd android && ./gradlew assembleDebug`.
 
