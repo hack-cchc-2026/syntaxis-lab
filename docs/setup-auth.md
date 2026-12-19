@@ -8,6 +8,7 @@ Cómo quedan el ingreso con Google y con correo y clave (change `add-auth-roles`
 2. Cada request a la API lleva el token de Supabase. La API lo valida con las claves públicas de `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (firma ES256); un token ausente, vencido o alterado recibe 401.
 3. **Registro cerrado:** en el primer ingreso la API busca a la persona por el correo del token. Entra si existe en `persona` (registrada por un administrador) o si tiene una invitación vigente en `invitacion`, que crea la persona y su perfil. Cualquier otra cuenta recibe 403 con "Tu cuenta no tiene acceso. Pide una invitación al administrador del proyecto." y la web cierra la sesión.
 4. Los correos se confirman antes de ingresar (`enable_confirmations`), para que nadie tome una invitación ajena registrándose con ese correo. Los usuarios de la semilla se crean ya confirmados; en local los correos llegan a Mailpit (http://127.0.0.1:54324).
+5. **Sin API de datos de Supabase:** la web y la app usan Supabase solo para ingresar; los datos pasan siempre por la API, que conecta como dueña de las tablas y aplica los permisos por rol. La migración `0003` deja cada tabla con RLS activo, sin políticas y sin privilegios para los roles `anon` y `authenticated`, así que la URL `/rest/v1` y GraphQL de Supabase no leen ni escriben nada con la clave anónima ni con el token de un usuario. Toda tabla nueva debe activar RLS en su migración; la prueba `test_rls_activo_en_todas_las_tablas` falla si alguna queda sin él.
 
 ## Local
 
