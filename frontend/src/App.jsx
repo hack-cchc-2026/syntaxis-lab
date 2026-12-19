@@ -1087,12 +1087,12 @@ function ChatObra({ rol = 'gerencia', flotante = false, onClose }) {
   const voz = useNotaDeVoz()
   const busy = act?.path === '/api/gerencia'
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [s.chat_gerencia.length, live])
-  // Flotante: al abrir, el foco va a la pregunta y Escape lo cierra
+  // Flotante: al abrir, el foco va a la pregunta (en pantallas táctiles no, para no abrir el teclado) y Escape lo cierra
   const cerrar = useRef(onClose)
   cerrar.current = onClose
   useEffect(() => {
     if (!flotante) return
-    document.getElementById('pregunta-flot')?.focus()
+    if (window.matchMedia?.('(pointer: fine)').matches) document.getElementById('pregunta-flot')?.focus()
     const esc = (e) => e.key === 'Escape' && cerrar.current?.()
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
