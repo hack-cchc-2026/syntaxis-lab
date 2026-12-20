@@ -1,36 +1,81 @@
 # Rito: el estado de pago se arma solo
 
-Prototipo para Hack CChC 2026. Idea central: **confeccionar un estado de pago (EDP) cuesta 0 horas hombre; las personas solo revisan.**
-Rito es el amigo de obra del capataz: recibe fotos y frases por chat, marca el avance y arma el EDP sin planillas.
-Obra sintética de montaje industrial (Planta Concentradora Sur, ficticia). Todos los datos son inventados.
+| | |
+|---|---|
+| **Proyecto** | Rito |
+| **Equipo** | Syntaxis Lab |
+| **Hackathon** | Hack CChC 2026 |
+| **Track** | 3: Cadena de valor |
+| **Demo** | https://syntaxis-lab.vercel.app |
+| **App del capataz** | [rito.apk](https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk) (Android). En la web: https://syntaxis-lab.vercel.app/?capataz |
 
-## Cómo correrlo (todo local, con Docker)
+> Confeccionar un estado de pago (EDP) cuesta 0 horas hombre: las personas solo revisan.
 
-```bash
-docker compose up --build
-```
+## De qué se trata
 
-Abre http://localhost:8000. Funciona sin internet una vez construida la imagen (las tipografías van incluidas).
-Abajo a la izquierda, el botón de la IA (dice "IA simulada" mientras no hay key): eliges modelo (Opus 5.5 por defecto, Sonnet 5.5, Haiku 5.5 u otro id), esfuerzo (low a max) y pegas la API key de Anthropic.
+Rito es un agente de IA para obras de construcción que arma el estado de pago a partir de la evidencia de terreno.
 
-Sobre la API key:
-- Se ingresa en el panel y queda **solo en la memoria del servidor** mientras corre. No se escribe en disco ni vuelve al navegador.
-- Alternativa: copia `.env.example` como `.env` y pon ahí la key. `.env` está en `.gitignore` y `.dockerignore`, así que no se versiona ni entra a la imagen.
-- Sin key, todo funciona en **modo simulado** (reglas fijas), útil para ensayar sin gastar.
+El capataz le escribe a Rito desde el teléfono, como a un compañero de obra. Puede mandar una foto, una nota de voz o una frase, por ejemplo "terminamos la instalación de luminarias del techo". Rito reconoce a qué tarea del programa corresponde, estima el avance y lo anota.
 
-Sin Docker: `pip install -r backend/requirements.txt`, luego `cd frontend && npm install && npm run build`, y desde `backend/`: `uvicorn app.main:app --port 8000`.
-Para desarrollar el frontend con recarga: `npm run dev` en `frontend/` (puerto 5173, usa el backend en 8000).
+Con ese avance, el sistema calcula el EDP según la base de medición y pago (BMP) del contrato y revisa que cada partida tenga su respaldo. Cuando no falta nada, entrega la carpeta para el mandante: un .zip con el PDF del EDP y toda la documentación.
 
-## Diseño: dirección A "Plano técnico" con Tailwind
+Oficina técnica revisa solo lo que el agente no pudo resolver. El mandante aprueba, observa o rechaza partida por partida, y cada comentario suyo queda como lección para el próximo EDP.
 
-- **Tokens editables en un solo archivo: `design/tokens.json`** (colores, tipografías IBM Plex Sans y Plex Sans Condensed, tamaños y radios). Después de editarlo corre `node scripts/tokens.mjs`: genera `design/build/theme.css`, el tema de Tailwind 4. Cada token queda como clase (`bg-primary`, `text-ink-2`, `font-condensed`, `rounded-md`) y como variable CSS que usa `frontend/src/styles.css`.
-- `frontend/src/index.css` ordena las capas: tema y utilidades de Tailwind, tipografías locales (@fontsource), el tema generado y los estilos de la app.
-- Barra lateral oscura con los roles, encabezados con grilla de plano, botones casi rectos, azul `primary` para acciones y amarillo casco `accent` para destacados. Detalle en `docs/adr/0002-direccion-a-tailwind.md`.
+## El problema
 
-## Rito y los permisos del capataz
+Cifras del "Estudio de la industria de la construcción en Chile" preparado para el hackathon (las fuentes están citadas en ese estudio):
 
-- Rito aparece en el chat del capataz con una pose según el momento: saluda (inicio de turno), piensa (mientras la IA revisa), celebra (tarea cerrada), lluvia (no se avanzó por clima) y pide foto (falta evidencia). Imágenes en `frontend/src/assets/rito/`, lógica en `frontend/src/rito.js`.
-- **El capataz nunca ve montos ni el estado de pago.** Su vista y las respuestas del agente hablan solo de avance, tareas, evidencia y metas del turno. El prompt del agente de terreno lo prohíbe y a la IA no se le pasan los valores de las tareas en esa conversación. Los montos los ven oficina técnica, mandante y gerencia.
+- El plazo promedio de pago en Chile es de 44 días, 14 más que el máximo legal de 30. La construcción concentra el 20% del monto moroso del país, siendo el 9% de las empresas.
+- Los contratos pierden en promedio un 8,6% de su valor por mala gestión a lo largo de su ciclo de vida.
+- La productividad en edificación es de 0,24 m² por persona-día en Chile, contra 0,37 m² en referentes OCDE, y faltan unos 188 mil trabajadores.
+- 9 de cada 10 profesionales usan IA, pero 9 de cada 10 empresas no la tienen en procesos relevantes.
+
+En obra, el EDP se arma a mano a fin de mes. Oficina técnica persigue planillas, fotos y protocolos por WhatsApp y correo, digita cantidades y concilia con el mandante. Cada día de atraso en el EDP es un día más financiando la obra con capital propio o con factoring.
+
+## Cómo lo resuelve
+
+- **Rito, agente de terreno.** Conversa con el capataz y convierte fotos, videos, notas de voz, PDF y planillas en avance del programa. La foto es sugerida, no obligatoria. Si no se pudo avanzar (lluvia, materiales, planos), registra la causa y propone de inmediato tareas alternativas. También avisa cuando el clima afecta el trabajo. Nunca le muestra montos al capataz.
+- **Rito, documentos.** Cuando falta un documento que exige la BMP, primero lo busca en lo que ya llegó. Si no está, se lo pide al capataz con un borrador listo para firmar. Si nadie responde, le recuerda y después lo deja en la bandeja de oficina técnica.
+- **Validación del EDP, hecha por el código.**
+  - Revisa cada partida: precio por cantidad, acumulado contra lo contratado, respaldo de terreno y documentos.
+  - Cada partida queda lista, observada o bloqueada.
+  - La carpeta del EDP solo se puede descargar cuando no hay bloqueos.
+- **Agente financiero.** Revisa el EDP calculado y anticipa qué observaría el mandante, usando las lecciones de EDP anteriores. Avisa antes del corte qué falta para no perder plata.
+- **Planificación y control.**
+  - Programa de Primavera P6 (.xer) bajado a steps con la BMP, programa trisemanal con PPC.
+  - Modelo BIM por AWP con las fotos de terreno de cada IWP.
+  - War room con indicadores y resumen diario para cada nivel.
+- **En vivo.** Lo que el capataz reporta desde el teléfono aparece al tiro en la web. Oficina técnica recibe un aviso con sonido cuando tiene algo por revisar.
+
+Principios del diseño:
+
+- **El LLM interpreta; el código calcula.** Ningún monto sale del modelo.
+- **Rito valida solo cuando se cumplen tres condiciones:** confianza de 80% o más, monto de $60 MM o menos, y ninguna restricción de turno rota. Todo lo demás lo revisa una persona.
+- **El capataz no ve montos ni el estado de pago**, ni en su pantalla ni en lo que se le pasa al modelo.
+- **Todos los datos son sintéticos:** una obra ficticia de montaje industrial.
+
+## Stack
+
+| Capa | Tecnología |
+|---|---|
+| Web | React 18, Vite 5 y Tailwind CSS 4 (JavaScript); three.js para el BIM; jsPDF y fflate para el PDF y la carpeta .zip del EDP |
+| App del capataz | Android con Capacitor 9: notificaciones locales, reconocimiento de voz, archivos y compartir |
+| IA | Claude Opus 5.5 de Anthropic: pensamiento adaptativo, esfuerzo configurable, lectura de fotos y PDF, respuestas en streaming |
+| Backend publicado | Funciones de Vercel (Node con el SDK de Anthropic) como puente de streaming a Claude. La API key vive solo en Vercel |
+| Tiempo real | Supabase Realtime (Broadcast) entre el teléfono y la web |
+| Versión local | FastAPI (Python) y Docker Compose, con el mismo puente a Claude |
+| Calidad | Vitest, `node --test`, pytest y GitHub Actions (CI y compilación de la APK) |
+| Método | Desarrollo guiado por especificaciones con OpenSpec. PRD y SRS en `docs/`, decisiones de arquitectura en `docs/adr/` |
+
+## Probar la demo
+
+1. Abre https://syntaxis-lab.vercel.app. La barra lateral tiene los roles (Capataz, Oficina técnica, Planificación, Mandante, Gerencia, War room) y el escenario de la demo.
+2. En el teléfono, instala la [APK](https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk) y elige un capataz:
+   - Ana Muñoz: Demo 1, falta avance físico.
+   - Pedro Soto: Demo 2, faltan documentos.
+
+   El teléfono y la web quedan sincronizados.
+3. Sigue el guion de más abajo. El botón "Reiniciar demo" vuelve todo al inicio.
 
 ## Qué muestra (una vista por rol)
 
@@ -44,11 +89,15 @@ Para desarrollar el frontend con recarga: `npm run dev` en `frontend/` (puerto 5
 | War room | Indicadores de plazo (avance, SPI, término proyectado, PPC), costo (CPI, EAC, factor de rendimiento), recursos, seguridad (IF, IG, días sin accidentes), calidad, ingeniería y comercial, con estado y tendencias semanales. |
 | Gerencia | KPIs, curva S, impacto en pesos del atraso, resumen de las 7:30 y chat con Rito en **streaming** con preguntas de seguimiento sugeridas. |
 
-Mientras la IA trabaja, un panel muestra cada paso ("Identifiqué al capataz", "Cargué 10 tareas", "Claude está escribiendo… 300 caracteres") y el texto aparece de a poco.
+Mientras la IA trabaja, un panel muestra cada paso ("Identifiqué al capataz", "Cargué 10 tareas", "Rito está escribiendo… 300 caracteres") y el texto aparece de a poco.
 
 Regla de diseño: **el LLM interpreta, el código calcula.** Ningún monto sale del modelo.
 
-## Guion sugerido de demo (5 pasos, está en la misma pantalla)
+## Guion de la demo
+
+La misma guía aparece arriba en la web.
+
+### Demo 1: falta avance físico
 
 La semilla trae toda la documentación completa; lo único que frena el EDP es el avance físico de una tarea simple: la instalación de luminarias de techo de la sala eléctrica (partida EL-02, se paga como hito).
 
@@ -76,6 +125,34 @@ En la barra lateral, **Escenario de la demo** cambia a "Demo 2: faltan documento
 2. Capataz: le llega un aviso al teléfono (en la APK pide permiso de notificaciones la primera vez). En el mensaje de Rito toca "Mandar foto o PDF"; Rito revisa que sea el documento pedido y que esté firmado, y cierra el pedido.
 3. Si nadie responde, Rito recuerda a los 2 minutos y a los 4 escala: lo deja en la bandeja de oficina técnica ("Hacer seguimiento ahora" lo adelanta).
 4. Con el último documento, la validación pasa a "EDP listo para emitir" y se descarga la carpeta .zip.
+
+## Cómo correrlo (todo local, con Docker)
+
+```bash
+docker compose up --build
+```
+
+Abre http://localhost:8000. Funciona sin internet una vez construida la imagen (las tipografías van incluidas).
+Abajo a la izquierda, el botón de la IA (dice "IA simulada" mientras no hay key): eliges modelo (Opus 5.5 por defecto, Sonnet 5.5, Haiku 5.5 u otro id), esfuerzo (low a max) y pegas la API key de Anthropic.
+
+Sobre la API key:
+- Se ingresa en el panel y queda **solo en la memoria del servidor** mientras corre. No se escribe en disco ni vuelve al navegador.
+- Alternativa: copia `.env.example` como `.env` y pon ahí la key. `.env` está en `.gitignore` y `.dockerignore`, así que no se versiona ni entra a la imagen.
+- Sin key, todo funciona en **modo simulado** (reglas fijas), útil para ensayar sin gastar.
+
+Sin Docker: `pip install -r backend/requirements.txt`, luego `cd frontend && npm install && npm run build`, y desde `backend/`: `uvicorn app.main:app --port 8000`.
+Para desarrollar el frontend con recarga: `npm run dev` en `frontend/` (puerto 5173, usa el backend en 8000).
+
+## Rito y los permisos del capataz
+
+- Rito aparece en el chat del capataz con una pose según el momento: saluda (inicio de turno), piensa (mientras la IA revisa), celebra (tarea cerrada), lluvia (no se avanzó por clima) y pide foto (falta evidencia). Imágenes en `frontend/src/assets/rito/`, lógica en `frontend/src/rito.js`.
+- **El capataz nunca ve montos ni el estado de pago.** Su vista y las respuestas del agente hablan solo de avance, tareas, evidencia y metas del turno. El prompt del agente de terreno lo prohíbe y a la IA no se le pasan los valores de las tareas en esa conversación. Los montos los ven oficina técnica, mandante y gerencia.
+
+## Diseño: dirección A "Plano técnico" con Tailwind
+
+- **Tokens editables en un solo archivo: `design/tokens.json`** (colores, tipografías IBM Plex Sans y Plex Sans Condensed, tamaños y radios). Después de editarlo corre `node scripts/tokens.mjs`: genera `design/build/theme.css`, el tema de Tailwind 4. Cada token queda como clase (`bg-primary`, `text-ink-2`, `font-condensed`, `rounded-md`) y como variable CSS que usa `frontend/src/styles.css`.
+- `frontend/src/index.css` ordena las capas: tema y utilidades de Tailwind, tipografías locales (@fontsource), el tema generado y los estilos de la app.
+- Barra lateral oscura con los roles, encabezados con grilla de plano, botones casi rectos, azul `primary` para acciones y amarillo casco `accent` para destacados. Detalle en `docs/adr/0002-direccion-a-tailwind.md`.
 
 ## Publicar en Vercel (web instalable)
 
