@@ -84,7 +84,7 @@ El asistente de la app se llama **Rito**: un maestro de obra con casco amarillo,
 - **Podría**: war room con KPI (SPI, CPI, PPC) y chat gerencial (existen en el prototipo).
 
 ### 5.6 Fuera de alcance en esta etapa
-Doble factor, WhatsApp en producción, app iOS, facturación electrónica con el SII, firma electrónica avanzada, multiempresa con facturación del servicio.
+Doble factor, app iOS, facturación electrónica con el SII, firma electrónica avanzada, multiempresa con facturación del servicio.
 
 ## 6. Diseño de experiencia
 

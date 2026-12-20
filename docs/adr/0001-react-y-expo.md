@@ -66,7 +66,7 @@ supabase/  migraciones y semillas sintéticas
 **En contra y mitigación**
 - La interfaz se escribe dos veces (DOM y nativa). La app del capataz tiene pocas pantallas (inicio, reportar, foto/voz, avance, cola sin conexión), así que el costo es acotado.
 - Expo con pnpm en monorepo requiere seguir la guía de monorepos de Expo. Si Metro no resuelve dependencias, usar `node-linker=hoisted` en `.npmrc`.
-- Si el APK no está listo para la demo, el flujo del capataz funciona en Chrome móvil (web responsive) y por el bot de Telegram ya previsto.
+- Si el APK no está listo para la demo, el flujo del capataz funciona en Chrome móvil (web responsive).
 
 **Cuándo convendría Angular:** si el equipo tuviera experiencia fuerte en Angular y ninguna en React, o si la app fuera solo una vista web con poco uso de cámara y modo sin conexión. En ese caso, Ionic con Capacitor reusaría toda la interfaz.
 

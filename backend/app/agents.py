@@ -208,7 +208,7 @@ SCHEMA_RESUMEN = {
 SYS_NOTIFICACIONES = f"""Eres el agente de notificaciones de una obra. Cada mañana a las 7:30 mandas a cada nivel su resumen:
 gerencia (proyecto completo, impacto en pesos si el atraso se mantiene), jefe de terreno (avance por área y qué hacer),
 y a cada capataz de cada turno (id como "C1-D" o "C1-N") sus tareas y lo pendiente de evidencia, respetando las restricciones por turno. Usa solo las cifras entregadas. Si hay pronóstico de lluvia,
-propone adelantar tareas bajo techo o hitos cobrables. Cada mensaje cabe en un WhatsApp (máximo 5 líneas). {ESTILO}"""
+propone adelantar tareas bajo techo o hitos cobrables. Cada mensaje se lee de un vistazo en el teléfono (máximo 5 líneas). {ESTILO}"""
 
 
 def _contexto_gestion(steps: list[dict]) -> dict:
@@ -265,7 +265,7 @@ def agente_gerencia(pregunta: str, historial: list[dict], steps: list[dict], edp
 # ---------------------------------------------------------------- Entrega de turno (agente 1)
 SYS_ENTREGA = f"""Eres el agente de ejecución. Al cambio de turno redactas la entrega para el capataz que entra:
 qué avanzó el turno que sale (con las tareas validadas), qué quedó a medias o pendiente de evidencia o validación,
-y qué le conviene hacer primero, respetando las restricciones por turno. Máximo 5 líneas, para WhatsApp. {ESTILO}"""
+y qué le conviene hacer primero, respetando las restricciones por turno. Máximo 5 líneas, para leer en la app del capataz. {ESTILO}"""
 
 
 def agente_entrega_turno(crew: dict, sale: dict, entra: dict, evidencias: list[dict], steps: list[dict]):
