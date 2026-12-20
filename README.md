@@ -81,7 +81,7 @@ Principios del diseño:
 
 | Rol | Qué hace |
 |---|---|
-| Capataz | Chat con Rito, tipo WhatsApp, por cuadrilla y turno, con "Tareas de hoy", respuestas rápidas, fotos, adjuntos y notas de voz. Foto + frase: Rito marca la tarea y sube el avance (sin mostrar montos). Si dice que no pudo avanzar (lluvia, materiales, planos), registra la causa y **propone de inmediato 2 o 3 tareas alternativas** (bajo techo si es clima, o documentos pendientes que liberan cobros). Entrega de turno automática. |
+| Capataz | Chat con Rito en la app del capataz (APK Android o la vista web `?capataz`), por cuadrilla y turno, con "Tareas de hoy", respuestas rápidas, fotos, adjuntos y notas de voz. Foto + frase: Rito marca la tarea y sube el avance (sin mostrar montos). Si dice que no pudo avanzar (lluvia, materiales, planos), registra la causa y **propone de inmediato 2 o 3 tareas alternativas** (bajo techo si es clima, o documentos pendientes que liberan cobros). Entrega de turno automática. |
 | Oficina técnica | Modelo BIM de ejemplo (three.js) enlazado al árbol AWP: al pasar por un CWA, CWP o IWP se aísla en 3D, coloreado por avance. Bandeja con lo único que necesita una persona: validar o rechazar avances, causas de no avance, alertas del agente financiero. EDP calculado (p × q con BMP, retención, anticipo, reajuste UF, retenciones por documentos), "Revisar con IA" y **carpeta del EDP en .zip** (PDF del EDP con su índice, documentos que exige la BMP, documentos de cumplimiento y fotos de terreno), que se habilita solo cuando la validación no tiene bloqueos. |
 | Mandante | El EDP como documento, partida por partida: aprobar, observar, pedir respaldo o rechazar. Descarga de la carpeta del EDP (.zip) o solo del PDF. |
 | Planificación | Programa Primavera P6 (PBC) a nivel 4, una actividad por IWP, bajado a steps con las sub-etapas de la BMP (SUM/PRE/CON/ENT, % físico y % pago). Importa un `.xer` (trae uno de ejemplo), muestra nuevas actividades y cambios de fecha y los aplica; exporta el `.xer` con los cambios. Programa trisemanal con restricciones y PPC, revisado por IA. Tareas nuevas desde el sistema o desde el chat del capataz, con aprobación de oficina técnica; quedan fuera del PBC hasta que el mandante las autorice. BMP estándar y contrato ficticio. |
@@ -201,7 +201,7 @@ Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci
 - `api/` y `vercel.json`: funciones de Vercel (puente a Claude) para la versión publicada. `frontend/public/manifest.webmanifest` y `sw.js`: web instalable.
 - `movil/`: app Android con Capacitor (el proyecto `android/` se genera, no se versiona).
 
-Estado en memoria del navegador: recargar la página vuelve al inicio. Para producción: Postgres, bot real de Telegram/WhatsApp y almacenamiento de fotos. El sistema anterior con Supabase, login y app Expo quedó en la rama `archivo/sistema-supabase` (ver `docs/adr/0004-demo-rito-local.md`).
+Estado en memoria del navegador: recargar la página vuelve al inicio. Para producción: Postgres y almacenamiento de fotos. El sistema anterior con Supabase, login y app Expo quedó en la rama `archivo/sistema-supabase` (ver `docs/adr/0004-demo-rito-local.md`).
 
 ## Versión web sin instalar nada
 
