@@ -1,0 +1,202 @@
+// Pruebas de las funciones de Vercel contra una API de Anthropic simulada en local.
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+
+const KEY = 'sk-ant-prueba-que-no-debe-volver'
+let servidor
+let pedidos = []
+let rechazarFallback = false
+
+const sse = (texto) =>
+  [
+    [
+      'message_start',
+      {
+        type: 'message_start',
+        message: {
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-opus-5-5',
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 12, output_tokens: 1 },
+        },
+      },
+    ],
+    ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+    ...texto
+      .split(' ')
+      .map((p, i) => [
+        'content_block_delta',
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: (i ? ' ' : '') + p } },
+      ]),
+    ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+    [
+      'message_delta',
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 7 } },
+    ],
+    ['message_stop', { type: 'message_stop' }],
+  ]
+    .map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`)
+    .join('')
+
+before(async () => {
+  servidor = createServer((req, res) => {
+    let b = ''
+    req.on('data', (c) => (b += c))
+    req.on('end', () => {
+      const cuerpo = JSON.parse(b || '{}')
+      pedidos.push({ url: req.url, headers: req.headers, cuerpo })
+      if (rechazarFallback && cuerpo.fallbacks) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        return res.end(
+          JSON.stringify({
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'fallbacks: not supported' },
+          }),
+        )
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.end(sse('Hola desde la obra'))
+    })
+  })
+  await new Promise((r) => servidor.listen(0, '127.0.0.1', r))
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${servidor.address().port}`
+})
+after(() => servidor.close())
+beforeEach(() => {
+  pedidos = []
+  rechazarFallback = false
+  process.env.ANTHROPIC_API_KEY = KEY
+})
+
+const { GET, POST: guardar } = await import('../api/settings.js')
+const { POST: llm, OPTIONS } = await import('../api/llm.js')
+
+const pedir = (url, body, headers = {}) =>
+  new Request(`https://rito.example${url}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+
+async function eventos(res) {
+  const txt = await res.text()
+  return txt
+    .split('\n\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l.replace(/^data: /, '')))
+}
+
+test('settings nunca devuelve la clave y avisa que no guarda estado', async () => {
+  const r = await GET(new Request('https://rito.example/api/settings'))
+  const txt = await r.text()
+  assert.ok(!txt.includes(KEY))
+  const j = JSON.parse(txt)
+  assert.equal(j.has_key, true)
+  assert.equal(j.key_source, 'entorno')
+  assert.equal(j.sin_estado, true)
+})
+
+test('settings no acepta una clave desde el panel', async () => {
+  const r = await guardar(pedir('/api/settings', { api_key: 'sk-ant-otra' }))
+  assert.equal(r.status, 400)
+})
+
+test('settings valida el esfuerzo y devuelve el modelo pedido', async () => {
+  assert.equal((await guardar(pedir('/api/settings', { effort: 'turbo' }))).status, 400)
+  const j = await (await guardar(pedir('/api/settings', { model: 'claude-sonnet-5-5', effort: 'high' }))).json()
+  assert.equal(j.model, 'claude-sonnet-5-5')
+  assert.equal(j.effort, 'high')
+})
+
+test('llm sin clave responde 400', async () => {
+  delete process.env.ANTHROPIC_API_KEY
+  const r = await llm(pedir('/api/llm', { system: 's', user: 'u' }))
+  assert.equal(r.status, 400)
+})
+
+test('llm transmite el texto y termina con done y metadatos', async () => {
+  const r = await llm(
+    pedir('/api/llm', { system: 'Eres Rito', user: 'Hola', images: ['AAAA'], model: 'claude-opus-5-5', effort: 'low' }),
+  )
+  assert.equal(r.headers.get('content-type'), 'text/event-stream')
+  const ev = await eventos(r)
+  const fin = ev.at(-1)
+  assert.equal(fin.type, 'done')
+  assert.equal(fin.text, 'Hola desde la obra')
+  assert.equal(fin.meta.esfuerzo, 'low')
+  assert.equal(fin.meta.tokens_salida, 7)
+  const { cuerpo, headers } = pedidos[0]
+  assert.equal(cuerpo.model, 'claude-opus-5-5')
+  assert.deepEqual(cuerpo.thinking, { type: 'adaptive' })
+  assert.equal(cuerpo.output_config.effort, 'low')
+  assert.equal(cuerpo.messages.at(-1).content[0].type, 'image')
+  assert.equal(cuerpo.fallbacks, 'default')
+  assert.match(headers['anthropic-beta'], /server-side-fallback-2026-07-01/)
+})
+
+test('llm manda los PDF como documentos antes de las fotos y el texto', async () => {
+  const docs = [
+    { nombre: 'protocolo.pdf', data: 'JVBERi0x' },
+    { nombre: 'b.pdf', data: 'JVBERi0y' },
+    { nombre: 'c.pdf', data: 'JVBERi0z' },
+  ]
+  const ev = await eventos(
+    await llm(pedir('/api/llm', { system: 's', user: 'Revisa', images: ['AAAA'], documents: docs })),
+  )
+  assert.equal(ev.at(-1).type, 'done')
+  const c = pedidos[0].cuerpo.messages.at(-1).content
+  assert.deepEqual(
+    c.map((b) => b.type),
+    ['document', 'document', 'image', 'text'],
+  )
+  assert.deepEqual(c[0].source, { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0x' })
+  assert.equal(c[0].title, 'protocolo.pdf')
+})
+
+test('llm reintenta sin fallback si la cuenta no lo acepta', async () => {
+  rechazarFallback = true
+  const ev = await eventos(await llm(pedir('/api/llm', { system: 's', user: 'u' })))
+  assert.equal(ev.at(-1).type, 'done')
+  assert.equal(pedidos.length, 2)
+  assert.equal(pedidos[1].cuerpo.fallbacks, undefined)
+})
+
+test('modelo desconocido cae al modelo por defecto', async () => {
+  await eventos(await llm(pedir('/api/llm', { system: 's', user: 'u', model: 'gpt-x' })))
+  assert.equal(pedidos[0].cuerpo.model, 'claude-opus-5-5')
+})
+
+test('CORS solo para la app Android y orígenes configurados', async () => {
+  const ok = OPTIONS(
+    new Request('https://rito.example/api/llm', { method: 'OPTIONS', headers: { Origin: 'https://localhost' } }),
+  )
+  assert.equal(ok.headers.get('access-control-allow-origin'), 'https://localhost')
+  const no = OPTIONS(
+    new Request('https://rito.example/api/llm', { method: 'OPTIONS', headers: { Origin: 'https://otro.example' } }),
+  )
+  assert.equal(no.headers.get('access-control-allow-origin'), null)
+})
+
+test('settings entrega la clave de Supabase solo si es pública', async () => {
+  const { vivo } = await import('../api/_comun.js')
+  process.env.SUPABASE_URL = 'https://abcdefgh.supabase.co'
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_prueba'
+  assert.deepEqual(vivo(), { url: 'https://abcdefgh.supabase.co', key: 'sb_publishable_prueba' })
+  const r = await GET(new Request('https://rito.example/api/settings'))
+  assert.equal((await r.json()).vivo.key, 'sb_publishable_prueba')
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'sb_secret_no_debe_salir'
+  assert.equal(vivo(), null)
+  const anon = ['x', Buffer.from(JSON.stringify({ role: 'anon' })).toString('base64url'), 'y'].join('.')
+  const servicio = ['x', Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url'), 'y'].join('.')
+  process.env.SUPABASE_PUBLISHABLE_KEY = anon
+  assert.equal(vivo().key, anon)
+  process.env.SUPABASE_PUBLISHABLE_KEY = servicio
+  assert.equal(vivo(), null)
+  delete process.env.SUPABASE_URL
+  delete process.env.SUPABASE_PUBLISHABLE_KEY
+})

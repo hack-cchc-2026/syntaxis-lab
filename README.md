@@ -1,45 +1,208 @@
-# Syntaxis Lab
+# Rito: el estado de pago se arma solo
 
-Repositorio del equipo **Syntaxis Lab** en el Hack 2026 CChC (18 al 20 de diciembre de 2026).
+| | |
+|---|---|
+| **Proyecto** | Rito |
+| **Equipo** | Syntaxis Lab |
+| **Hackathon** | Hack CChC 2026 |
+| **Track** | 3: Cadena de valor |
+| **Demo** | https://syntaxis-lab.vercel.app |
+| **App del capataz** | [rito.apk](https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk) (Android). En la web: https://syntaxis-lab.vercel.app/?capataz |
 
-**Track:** Agentes para la obra
+> Confeccionar un estado de pago (EDP) cuesta 0 horas hombre: las personas solo revisan.
 
-## EDP 0 HH
+## De qué se trata
 
-Agente que arma el estado de pago (EDP) de una obra de montaje industrial a partir de los avances que informan los capataces desde terreno. Confeccionar el EDP cuesta 0 HH: las personas solo revisan y aprueban.
+Rito es un agente de IA para obras de construcción que arma el estado de pago a partir de la evidencia de terreno.
 
-- **Producto:** [docs/PRD.md](docs/PRD.md)
-- **Requisitos de software:** [docs/SRS.md](docs/SRS.md)
-- **Trabajo por persona e issues:** [docs/issues.md](docs/issues.md)
-- **Cambios en curso (OpenSpec):** [openspec/changes](openspec/changes)
-- **Decisiones de arquitectura:** [docs/adr](docs/adr) (React y Expo frente a Angular; dirección A con Tailwind)
-- **Diseño:** tokens en [design/tokens.json](design/tokens.json); el asistente de la app se llama Rito ([design/avatar](design/avatar))
+El capataz le escribe a Rito desde el teléfono, como a un compañero de obra. Puede mandar una foto, una nota de voz o una frase, por ejemplo "terminamos la instalación de luminarias del techo". Rito reconoce a qué tarea del programa corresponde, estima el avance y lo anota.
 
-## Cómo trabajamos
+Con ese avance, el sistema calcula el EDP según la base de medición y pago (BMP) del contrato y revisa que cada partida tenga su respaldo. Cuando no falta nada, entrega la carpeta para el mandante: un .zip con el PDF del EDP y toda la documentación.
 
-Usamos [OpenSpec](https://github.com/Fission-AI/OpenSpec) con *changes*: cada funcionalidad tiene su propuesta, specs, diseño y tareas en `openspec/changes/<change>/`. Cada issue de GitHub apunta a un change y a los requisitos (RF) del SRS.
+Oficina técnica revisa solo lo que el agente no pudo resolver. El mandante aprueba, observa o rechaza partida por partida, y cada comentario suyo queda como lección para el próximo EDP.
+
+## El problema
+
+Cifras del "Estudio de la industria de la construcción en Chile" preparado para el hackathon (las fuentes están citadas en ese estudio):
+
+- El plazo promedio de pago en Chile es de 44 días, 14 más que el máximo legal de 30. La construcción concentra el 20% del monto moroso del país, siendo el 9% de las empresas.
+- Los contratos pierden en promedio un 8,6% de su valor por mala gestión a lo largo de su ciclo de vida.
+- La productividad en edificación es de 0,24 m² por persona-día en Chile, contra 0,37 m² en referentes OCDE, y faltan unos 188 mil trabajadores.
+- 9 de cada 10 profesionales usan IA, pero 9 de cada 10 empresas no la tienen en procesos relevantes.
+
+En obra, el EDP se arma a mano a fin de mes. Oficina técnica persigue planillas, fotos y protocolos por WhatsApp y correo, digita cantidades y concilia con el mandante. Cada día de atraso en el EDP es un día más financiando la obra con capital propio o con factoring.
+
+## Cómo lo resuelve
+
+- **Rito, agente de terreno.** Conversa con el capataz y convierte fotos, videos, notas de voz, PDF y planillas en avance del programa. La foto es sugerida, no obligatoria. Si no se pudo avanzar (lluvia, materiales, planos), registra la causa y propone de inmediato tareas alternativas. También avisa cuando el clima afecta el trabajo. Nunca le muestra montos al capataz.
+- **Rito, documentos.** Cuando falta un documento que exige la BMP, primero lo busca en lo que ya llegó. Si no está, se lo pide al capataz con un borrador listo para firmar. Si nadie responde, le recuerda y después lo deja en la bandeja de oficina técnica.
+- **Validación del EDP, hecha por el código.**
+  - Revisa cada partida: precio por cantidad, acumulado contra lo contratado, respaldo de terreno y documentos.
+  - Cada partida queda lista, observada o bloqueada.
+  - La carpeta del EDP solo se puede descargar cuando no hay bloqueos.
+- **Agente financiero.** Revisa el EDP calculado y anticipa qué observaría el mandante, usando las lecciones de EDP anteriores. Avisa antes del corte qué falta para no perder plata.
+- **Planificación y control.**
+  - Programa de Primavera P6 (.xer) bajado a steps con la BMP, programa trisemanal con PPC.
+  - Modelo BIM por AWP con las fotos de terreno de cada IWP.
+  - War room con indicadores y resumen diario para cada nivel.
+- **En vivo.** Lo que el capataz reporta desde el teléfono aparece al tiro en la web. Oficina técnica recibe un aviso con sonido cuando tiene algo por revisar.
+
+Principios del diseño:
+
+- **El LLM interpreta; el código calcula.** Ningún monto sale del modelo.
+- **Rito valida solo cuando se cumplen tres condiciones:** confianza de 80% o más, monto de $60 MM o menos, y ninguna restricción de turno rota. Todo lo demás lo revisa una persona.
+- **El capataz no ve montos ni el estado de pago**, ni en su pantalla ni en lo que se le pasa al modelo.
+- **Todos los datos son sintéticos:** una obra ficticia de montaje industrial.
+
+## Stack
+
+| Capa | Tecnología |
+|---|---|
+| Web | React 18, Vite 5 y Tailwind CSS 4 (JavaScript); three.js para el BIM; jsPDF y fflate para el PDF y la carpeta .zip del EDP |
+| App del capataz | Android con Capacitor 9: notificaciones locales, reconocimiento de voz, archivos y compartir |
+| IA | Claude Opus 5.5 de Anthropic: pensamiento adaptativo, esfuerzo configurable, lectura de fotos y PDF, respuestas en streaming |
+| Backend publicado | Funciones de Vercel (Node con el SDK de Anthropic) como puente de streaming a Claude. La API key vive solo en Vercel |
+| Tiempo real | Supabase Realtime (Broadcast) entre el teléfono y la web |
+| Versión local | FastAPI (Python) y Docker Compose, con el mismo puente a Claude |
+| Calidad | Vitest, `node --test`, pytest y GitHub Actions (CI y compilación de la APK) |
+| Método | Desarrollo guiado por especificaciones con OpenSpec. PRD y SRS en `docs/`, decisiones de arquitectura en `docs/adr/` |
+
+## Probar la demo
+
+1. Abre https://syntaxis-lab.vercel.app. La barra lateral tiene los roles (Capataz, Oficina técnica, Planificación, Mandante, Gerencia, War room) y el escenario de la demo.
+2. En el teléfono, instala la [APK](https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk) y elige un capataz:
+   - Ana Muñoz: Demo 1, falta avance físico.
+   - Pedro Soto: Demo 2, faltan documentos.
+
+   El teléfono y la web quedan sincronizados.
+3. Sigue el guion de más abajo. El botón "Reiniciar demo" vuelve todo al inicio.
+
+## Qué muestra (una vista por rol)
+
+| Rol | Qué hace |
+|---|---|
+| Capataz | Chat con Rito, tipo WhatsApp, por cuadrilla y turno, con "Tareas de hoy", respuestas rápidas, fotos, adjuntos y notas de voz. Foto + frase: Rito marca la tarea y sube el avance (sin mostrar montos). Si dice que no pudo avanzar (lluvia, materiales, planos), registra la causa y **propone de inmediato 2 o 3 tareas alternativas** (bajo techo si es clima, o documentos pendientes que liberan cobros). Entrega de turno automática. |
+| Oficina técnica | Modelo BIM de ejemplo (three.js) enlazado al árbol AWP: al pasar por un CWA, CWP o IWP se aísla en 3D, coloreado por avance. Bandeja con lo único que necesita una persona: validar o rechazar avances, causas de no avance, alertas del agente financiero. EDP calculado (p × q con BMP, retención, anticipo, reajuste UF, retenciones por documentos), "Revisar con IA" y **carpeta del EDP en .zip** (PDF del EDP con su índice, documentos que exige la BMP, documentos de cumplimiento y fotos de terreno), que se habilita solo cuando la validación no tiene bloqueos. |
+| Mandante | El EDP como documento, partida por partida: aprobar, observar, pedir respaldo o rechazar. Descarga de la carpeta del EDP (.zip) o solo del PDF. |
+| Planificación | Programa Primavera P6 (PBC) a nivel 4, una actividad por IWP, bajado a steps con las sub-etapas de la BMP (SUM/PRE/CON/ENT, % físico y % pago). Importa un `.xer` (trae uno de ejemplo), muestra nuevas actividades y cambios de fecha y los aplica; exporta el `.xer` con los cambios. Programa trisemanal con restricciones y PPC, revisado por IA. Tareas nuevas desde el sistema o desde el chat del capataz, con aprobación de oficina técnica; quedan fuera del PBC hasta que el mandante las autorice. BMP estándar y contrato ficticio. |
+| Ficha del proyecto (clic en el nombre arriba) | Datos del contrato, dirección y ubicación, plano esquemático de la faena, dotación por cuadrilla y turno e indirectos, organigrama de terreno. |
+| War room | Indicadores de plazo (avance, SPI, término proyectado, PPC), costo (CPI, EAC, factor de rendimiento), recursos, seguridad (IF, IG, días sin accidentes), calidad, ingeniería y comercial, con estado y tendencias semanales. |
+| Gerencia | KPIs, curva S, impacto en pesos del atraso, resumen de las 7:30 y chat con Rito en **streaming** con preguntas de seguimiento sugeridas. |
+
+Mientras la IA trabaja, un panel muestra cada paso ("Identifiqué al capataz", "Cargué 10 tareas", "Rito está escribiendo… 300 caracteres") y el texto aparece de a poco.
+
+Regla de diseño: **el LLM interpreta, el código calcula.** Ningún monto sale del modelo.
+
+## Guion de la demo
+
+La misma guía aparece arriba en la web.
+
+### Demo 1: falta avance físico
+
+La semilla trae toda la documentación completa; lo único que frena el EDP es el avance físico de una tarea simple: la instalación de luminarias de techo de la sala eléctrica (partida EL-02, se paga como hito).
+
+1. Capataz: elige a Ana Muñoz (piping y eléctrico), saca una foto de las luminarias y escribe "terminamos la instalación de luminarias del techo". Rito la marca al 100%.
+2. Escribe "No pudimos avanzar hoy por lluvia": el agente registra la causa y propone tareas; elige una.
+3. Oficina técnica: la validación del EDP pasa de "Falta avance físico" a "EDP listo para emitir"; descarga la carpeta (.zip) con el PDF y la documentación.
+4. Mandante: aprueba, observa una partida y descarga la carpeta del EDP.
+5. Gerencia: "¿Cuánto facturamos este mes y cuánto ahorramos en factoring?".
+
+El botón "Reiniciar demo" de la barra lateral vuelve todo al inicio.
+
+Avisos al supervisor: en la web, el botón **Activar avisos** de la barra lateral hace que suene, vibre y llegue una notificación cada vez que entra algo a la bandeja de oficina técnica (el navegador pide permiso la primera vez). La pestaña también muestra cuántas cosas hay por revisar. Tras recargar la página hay que volver a tocarlo para que suene.
+
+Oficina técnica en pestañas: **Por revisar** (primero los avances por validar, luego lo que devolvió u observó el mandante, documentos sin respuesta, tareas sin avance, tareas nuevas y alertas), **Validación del EDP**, **Mandante** y **Avance y BIM**.
+
+Lo que dice el mandante: cuando pide más respaldo o rechaza una partida, queda en la bandeja de oficina técnica, que decide: se lo pide al capataz (Rito le escribe y hace seguimiento) o lo resuelve y reenvía la partida con su respuesta. Cada comentario del mandante, también una aprobación con observación, queda como lección en la pestaña **Mandante**; el agente financiero la usa al revisar el EDP y avisa antes del corte.
+
+Fotos en el BIM: cada foto que manda un capataz queda en el IWP de su tarea. En **Avance y BIM** los IWP con fotos llevan un ícono de cámara en el árbol y un alfiler en el modelo; al hacer clic en uno se ven sus fotos.
+
+### Demo 2: faltan documentos
+
+En la barra lateral, **Escenario de la demo** cambia a "Demo 2: faltan documentos" (o abre la web con `?demo=documentos`; en el teléfono, elige a Pedro Soto). Ahí todo el avance físico está completo y faltan dos documentos de Pedro Soto que exige la BMP. Rito trata de conseguirlos solo:
+
+1. Oficina técnica: "Conseguir con Rito". Rito busca primero en lo que ya llegó (encuentra el protocolo de torque en una foto que Pedro ya había mandado y lo deja anotado) y le pide el protocolo topográfico a Pedro, a cualquier hora, con un borrador prellenado para firmar.
+2. Capataz: le llega un aviso al teléfono (en la APK pide permiso de notificaciones la primera vez). En el mensaje de Rito toca "Mandar foto o PDF"; Rito revisa que sea el documento pedido y que esté firmado, y cierra el pedido.
+3. Si nadie responde, Rito recuerda a los 2 minutos y a los 4 escala: lo deja en la bandeja de oficina técnica ("Hacer seguimiento ahora" lo adelanta).
+4. Con el último documento, la validación pasa a "EDP listo para emitir" y se descarga la carpeta .zip.
+
+## Cómo correrlo (todo local, con Docker)
 
 ```bash
-npm install -g @fission-ai/openspec   # una vez
-openspec list                         # changes activos
-openspec show add-auth-roles          # ver un change
-openspec validate --all               # validar specs
-openspec archive add-auth-roles       # al terminar un change
+docker compose up --build
 ```
 
-Para cambiar colores, tipografía o tamaños: edita `design/tokens.json` y corre `node scripts/tokens.mjs`.
+Abre http://localhost:8000. Funciona sin internet una vez construida la imagen (las tipografías van incluidas).
+Abajo a la izquierda, el botón de la IA (dice "IA simulada" mientras no hay key): eliges modelo (Opus 5.5 por defecto, Sonnet 5.5, Haiku 5.5 u otro id), esfuerzo (low a max) y pegas la API key de Anthropic.
 
-Cada pantalla pasa por el subagente `revisor-ui-ux` (`.claude/agents/revisor-ui-ux.md`) antes de cerrarse.
+Sobre la API key:
+- Se ingresa en el panel y queda **solo en la memoria del servidor** mientras corre. No se escribe en disco ni vuelve al navegador.
+- Alternativa: copia `.env.example` como `.env` y pon ahí la key. `.env` está en `.gitignore` y `.dockerignore`, así que no se versiona ni entra a la imagen.
+- Sin key, todo funciona en **modo simulado** (reglas fijas), útil para ensayar sin gastar.
 
-Para crear los issues en GitHub (todavía no; cuando el equipo lo decida, requiere `gh auth login`):
+Sin Docker: `pip install -r backend/requirements.txt`, luego `cd frontend && npm install && npm run build`, y desde `backend/`: `uvicorn app.main:app --port 8000`.
+Para desarrollar el frontend con recarga: `npm run dev` en `frontend/` (puerto 5173, usa el backend en 8000).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\crear-issues.ps1
-```
+## Rito y los permisos del capataz
 
-## Reglas del repo
+- Rito aparece en el chat del capataz con una pose según el momento: saluda (inicio de turno), piensa (mientras la IA revisa), celebra (tarea cerrada), lluvia (no se avanzó por clima) y pide foto (falta evidencia). Imágenes en `frontend/src/assets/rito/`, lógica en `frontend/src/rito.js`.
+- **El capataz nunca ve montos ni el estado de pago.** Su vista y las respuestas del agente hablan solo de avance, tareas, evidencia y metas del turno. El prompt del agente de terreno lo prohíbe y a la IA no se le pasan los valores de las tareas en esa conversación. Los montos los ven oficina técnica, mandante y gerencia.
 
-- El repositorio es público: **solo datos sintéticos**. Nunca nombres, códigos ni montos reales de mandantes, contratos o personas.
-- Nada de secretos en git: las claves van en `.env` (ignorado).
-- El LLM interpreta y el código calcula: ningún monto sale del modelo.
-- El capataz no ve el estado de pago ni montos; solo informa y controla avances.
+## Diseño: dirección A "Plano técnico" con Tailwind
+
+- **Tokens editables en un solo archivo: `design/tokens.json`** (colores, tipografías IBM Plex Sans y Plex Sans Condensed, tamaños y radios). Después de editarlo corre `node scripts/tokens.mjs`: genera `design/build/theme.css`, el tema de Tailwind 4. Cada token queda como clase (`bg-primary`, `text-ink-2`, `font-condensed`, `rounded-md`) y como variable CSS que usa `frontend/src/styles.css`.
+- `frontend/src/index.css` ordena las capas: tema y utilidades de Tailwind, tipografías locales (@fontsource), el tema generado y los estilos de la app.
+- Barra lateral oscura con los roles, encabezados con grilla de plano, botones casi rectos, azul `primary` para acciones y amarillo casco `accent` para destacados. Detalle en `docs/adr/0002-direccion-a-tailwind.md`.
+
+## Publicar en Vercel (web instalable)
+
+El repositorio trae `vercel.json`: compila `frontend/` y publica `api/llm.js` y `api/settings.js` como funciones (el mismo puente a Claude del backend Python, sin estado).
+
+1. En Vercel, **Add New → Project** e importa este repositorio. No hay que cambiar nada de build: lo toma de `vercel.json`.
+2. En **Settings → Environment Variables** agrega `ANTHROPIC_API_KEY` y vuelve a desplegar. Sin la clave, la demo corre en modo simulado.
+3. Abre la URL en el teléfono y usa **Agregar a la pantalla de inicio**: queda instalada como app (PWA).
+
+La clave vive solo en Vercel; el panel de IA de la versión publicada no acepta claves. Cualquiera con el enlace usa esa clave, así que conviene ponerle un límite de gasto en la consola de Anthropic.
+
+## Adjuntos y notas de voz
+
+En el chat del capataz y en "Pregúntale a Rito" se pueden adjuntar fotos, videos, PDF y planillas (.xlsx o .csv), y grabar notas de voz. Claude lee fotos y PDF, pero no escucha audio ni ve video: el video se manda como 4 cuadros, la planilla se convierte a texto en el navegador y la nota de voz se transcribe en el teléfono (dictado de Chrome en la web; reconocedor de voz del sistema en la APK). La versión publicada en Vercel acepta hasta 4,5 MB por mensaje.
+
+## Validación del EDP y avances en vivo
+
+En Oficina técnica, el panel **Validación del EDP** lo arma el código, no el modelo: revisa por partida precio × cantidad, que cuadre con el avance de las tareas, el acumulado contra lo contratado, la evidencia y los documentos que exige la BMP, y en el total el reajuste, las retenciones, el anticipo y los documentos del mandante. Cada partida queda lista, observada o bloqueada. Los documentos que faltan se piden a las cuadrillas (Rito les escribe sin montos) o se cargan ahí mismo; Rito revisa que correspondan y estén firmados.
+
+Lo que reporta el capataz aparece en vivo en la web. Entre pestañas del mismo equipo funciona siempre; entre el teléfono y otro computador usa Supabase Realtime (Broadcast, sin tablas). Para activarlo, agrega en Vercel `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY` (la clave pública `sb_publishable_…`; la clave secreta nunca se usa) y vuelve a desplegar. Todos los que abren la misma sala comparten la obra; la sala por defecto es `obra-demo` y se cambia con `?sala=otra`. Cuando está conectado, el encabezado muestra **En vivo**. El mensaje del capataz sale apenas lo manda, sin esperar la respuesta de Rito; mientras Rito piensa, la web muestra "escribiendo…" con lo que está haciendo y el texto de su respuesta a medida que se escribe.
+
+## App Android (APK)
+
+`movil/` empaqueta la misma web con Capacitor, pero muestra solo a Rito para el capataz: el chat para marcar avances (fotos, videos, PDF, planillas y notas de voz) y sus tareas del día. La app y la web cargan solo dos capataces, uno por escenario: Ana Muñoz (Demo 1: falta avance físico) y Pedro Soto (Demo 2: faltan documentos). Elegir el capataz cambia el escenario en el teléfono y en la web; arriba se ve el escenario y si la app está sincronizada con la web. Esa misma vista se ve en la web con `?capataz` (por ejemplo https://syntaxis-lab.vercel.app/?capataz). El workflow **APK Android** de GitHub Actions la compila; en develop y main la publica en el release `apk`, así que se baja directo desde el teléfono en `https://github.com/hack-cchc-2026/syntaxis-lab/releases/download/apk/rito.apk`. La app pide Claude a https://syntaxis-lab.vercel.app; para otra URL, define la variable del repositorio `RITO_API_URL` (Settings → Secrets and variables → Actions → Variables) o pásala al lanzar el workflow a mano. En el teléfono, permite instalar apps de origen desconocido para abrir el APK. La versión se ve arriba a la derecha del chat, por ejemplo `v1.2.0 (42)`: el primer número sale de `frontend/package.json` (súbelo con cada entrega) y el de paréntesis es la compilación del workflow; el release `apk` muestra la misma versión en su título. Hay una sola APK y una sola web: cada entrega se mezcla en develop, que publica la web en Vercel y la APK con la misma versión.
+
+Para compilarla en local (Node 24, JDK 21 y Android SDK): `cd frontend && npm ci && npm run build`, luego `cd ../movil && npm ci && npm run android && cd android && ./gradlew assembleDebug`.
+
+## Pruebas
+
+- `cd frontend && npm test`: recorre el flujo del capataz en modo simulado y falla si a su chat llega un monto, el EDP o la palabra cobro (RF-ROL-07, RF-MOV-11).
+- `cd backend && pip install -r requirements-dev.txt && pytest`: la API key nunca vuelve al navegador y el servidor no entrega archivos fuera de la app.
+- `npm ci && npm test` en la raíz: las funciones de Vercel contra una API de Anthropic simulada (streaming, reintento sin fallback, CORS y que la clave nunca vuelve).
+- La CI (`.github/workflows/ci.yml`) corre las tres, revisa que `design/build/theme.css` esté al día, compila la web y construye la imagen Docker.
+
+## Estructura
+
+- `frontend/src/standalone/api.js`: lógica de la demo (agentes, prompts, motor AWP, curva S, EDP) que corre en el navegador.
+- `frontend/src/App.jsx`, `styles.css`, `lib.js` (PDF con jsPDF, streaming), `edpZip.js` (carpeta del EDP en .zip con documentos sintéticos), `Md.jsx`: interfaz React.
+- `design/tokens.json` → `design/build/theme.css` (con `node scripts/tokens.mjs`) y `frontend/src/index.css`: tokens de diseño y Tailwind.
+- `design/avatar/`: fuentes del avatar Rito (poses en alta resolución e ícono Android).
+- `docs/`: PRD, SRS y decisiones de arquitectura (`docs/adr/`). `openspec/`: changes de la metodología SDD.
+- `backend/app/main.py`: `/api/llm` (puente de streaming a Claude, SSE) y `/api/settings` (modelo, esfuerzo, API key solo en memoria).
+- `backend/app/llm.py`: cliente de Claude (modelo y esfuerzo configurables, pensamiento adaptativo, fallback del servidor ante rechazos).
+- `backend/app/data.py`, `engine.py`, `agents.py`: versión Python original del motor y los agentes (de referencia; `seed.json` se genera desde `data.py`).
+- `samples/`: fotos sintéticas de prueba.
+- `api/` y `vercel.json`: funciones de Vercel (puente a Claude) para la versión publicada. `frontend/public/manifest.webmanifest` y `sw.js`: web instalable.
+- `movil/`: app Android con Capacitor (el proyecto `android/` se genera, no se versiona).
+
+Estado en memoria del navegador: recargar la página vuelve al inicio. Para producción: Postgres, bot real de Telegram/WhatsApp y almacenamiento de fotos. El sistema anterior con Supabase, login y app Expo quedó en la rama `archivo/sistema-supabase` (ver `docs/adr/0004-demo-rito-local.md`).
+
+## Versión web sin instalar nada
+
+`npm run build -- --mode standalone` (en `frontend/`) genera `dist-standalone/index.html`, un solo archivo donde la lógica del backend corre en el navegador (`src/standalone/api.js`, con los datos de `seed.json`). Si cambias `backend/app/data.py`, regenera `seed.json`.

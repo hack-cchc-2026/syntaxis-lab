@@ -1,0 +1,13 @@
+name: rito
+services:
+  rito:
+    build: .
+    ports:
+      # Puerto local: 8000 por defecto. Si está ocupado: RITO_PORT=8080 docker compose up --build
+      - "${RITO_PORT:-8000}:8000"
+    environment:
+      # Opcional: si existe un archivo .env (no versionado) con ANTHROPIC_API_KEY, se usa.
+      # Si no, la key se ingresa desde el panel de la IA y queda solo en memoria.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - EDP_MODEL=${EDP_MODEL:-claude-opus-5-5}
+      - EDP_EFFORT=${EDP_EFFORT:-medium}

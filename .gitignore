@@ -1,12 +1,28 @@
+# Secretos: solo se versiona el .env.example de cada app
 .env
 .env.*
 !.env.example
+
+# Dependencias y builds
 node_modules/
+.pnpm-store/
 __pycache__/
 *.pyc
 .venv/
 dist/
+dist-standalone/
 build/
-.expo/
+*.tsbuildinfo
 *.apk
+
+# Proyecto Android generado por Capacitor (se crea con npm run android en movil/)
+movil/android/
+
+# Los temas generados desde design/tokens.json sí se versionan
+!design/build/
+
+# Cachés de herramientas
+.ruff_cache/
+.pytest_cache/
+
 .DS_Store

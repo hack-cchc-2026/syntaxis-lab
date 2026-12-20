@@ -9,10 +9,11 @@ context: |
   Mensaje central: confeccionar un estado de pago (EDP) cuesta 0 HH; las personas solo revisan.
   Dominio: montaje industrial y construcción en Chile. Términos: EDP, BMP (base de medición y pago),
   partida, sub-etapa, AWP (CWA > CWP > IWP > step), OT (oficina técnica), ITO, mandante, capataz, turno día/noche.
-  Stack: backend Python 3.12 + FastAPI + SQLAlchemy/Alembic; Supabase (Postgres, Auth Google y correo/clave, Storage);
-  web React + Vite + TypeScript + Tailwind v4 con SVAR React Gantt (MIT); app Android con Expo SDK 58 (React Native + TypeScript) y NativeWind;
-  monorepo pnpm con shared/ (tipos, cliente API, permisos) y design/tokens.json (dirección A "Plano técnico", ver docs/adr/);
-  agentes con Claude (Opus por defecto), streaming por SSE.
+  Stack (demo Rito, ver docs/adr/0004-demo-rito-local.md): web React 18 + Vite + Tailwind v4 (JavaScript) en frontend/,
+  con la lógica de la demo en el navegador (frontend/src/standalone/); backend FastAPI en backend/ como puente a Claude
+  por SSE (/api/llm); Docker Compose en local; tokens en design/tokens.json (dirección A "Plano técnico") generados con
+  scripts/tokens.mjs. El sistema anterior (Supabase, monorepo pnpm, Expo) está en la rama archivo/sistema-supabase.
+  Asistente y avatar: Rito, "tu amigo de obra".
   Reglas: el LLM interpreta y el código calcula (ningún monto sale del modelo); el rol capataz nunca ve
   estado de pago, montos, precios ni % de pago; sin doble factor en esta etapa.
   Datos: el repositorio es público. Solo datos sintéticos (obra ficticia "Planta Concentradora Sur").

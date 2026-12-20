@@ -2,6 +2,8 @@
 
 Especificación de requisitos de software. Versión 0.1, 19 de diciembre de 2026. Estructura basada en ISO/IEC/IEEE 29148. Complementa el [PRD](PRD.md); los requisitos de comportamiento detallados, con escenarios, viven en los changes de OpenSpec (`openspec/changes/*/specs`).
 
+> **Estado (19 dic 2026):** la demo implementa un subconjunto de este documento sobre Rito local, sin base de datos ni login. Ver [ADR 0004](adr/0004-demo-rito-local.md).
+
 ## 1. Introducción
 
 ### 1.1 Propósito
