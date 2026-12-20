@@ -360,7 +360,7 @@ function Capataz() {
         <div className="card soft">
           <h3>Cómo funciona</h3>
           <ol className="how">
-            <li>El capataz le cuenta a Rito qué hizo (texto, nota de voz o foto), como en WhatsApp.</li>
+            <li>El capataz le cuenta a Rito qué hizo (texto, nota de voz o foto) desde la app Rito en su teléfono.</li>
             <li>Rito la compara con el criterio de aceptación de la tarea y la marca, o pregunta lo que falta.</li>
             <li>Si no hubo avance, registra la causa y propone otra tarea lista para hoy.</li>
             <li>Lo validado sube el avance de la obra. El capataz solo ve avance y tareas, nunca montos.</li>
